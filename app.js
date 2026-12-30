@@ -331,7 +331,7 @@ function renderSplits(){
   add.append(input,button('','추가',go));
   $('splits').replaceChildren(...rows,add);
 }
-const TABS=['log','cal','set'];
+const TABS=['log','cal','friends','set'];
 // 색상 막대와 밝기 막대로 직접 고른다
 function hslToHex(h,s,l){
   const f=n=>{const k=(n+h/30)%12, v=l/100-s/100*Math.min(l/100,1-l/100)*Math.max(-1,Math.min(k-3,9-k,1));return Math.round(v*255).toString(16).padStart(2,'0')};
@@ -359,21 +359,19 @@ function pickColor(name){
   $('sheetDone').onclick=()=>{persist({colors:{...state.colors,[name]:color}});$('sheet').close();renderSplits();renderDays();renderCal()};
   $('sheetList').replaceChildren(preview,hueBox,lightBox);$('sheet').showModal();$('sheet').scrollTop=0;
 }
-const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupPage:'백업',friendPage:'친구'};
+const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupPage:'백업'};
 // 두 단계 들어간 화면과 그 앞 화면
-const PARENT={machinePage:'brandPage',friendLogPage:'friendPage'};
+const PARENT={machinePage:'brandPage'};
 // 설정 하위 화면은 옆에 붙여 두고 스크롤로 오간다. 손가락으로 밀면 그대로 뒤로 간다
 const stack=$('stack');let depth=0, moving=null;
 const slideTo=(box,i,instant)=>box.scrollTo({left:i*box.clientWidth,behavior:instant?'instant':'smooth'});
 function showPage(id){
   document.activeElement.blur();page=id;
   if(!id){depth=0;moving=0;slideTo(stack,0);if(!stack.scrollLeft)settle(0);return}
-  if(PARENT[id]){depth=2;$('sub2').hidden=false;$('machines').hidden=id!=='machinePage';$('friendLog').hidden=id!=='friendLogPage';
-    if(id==='machinePage'){$('subTitle2').textContent=pageBrand;renderMachines()}else window.renderFriendLog?.();
-    $('sub2').scrollTop=0}
+  if(PARENT[id]){depth=2;$('sub2').hidden=false;$('subTitle2').textContent=pageBrand;renderMachines();$('sub2').scrollTop=0}
   else{depth=1;$('sub').hidden=false;$('sub2').hidden=true;$('subTitle').textContent=PAGE_NAMES[id];
     for(const p of Object.keys(PAGE_NAMES))$(p).hidden=p!==id;
-    if(id==='splitPage')renderSplits();if(id==='brandPage')renderCatalog();if(id==='friendPage')window.renderFriends?.();$('sub').scrollTop=0}
+    if(id==='splitPage')renderSplits();if(id==='brandPage')renderCatalog();$('sub').scrollTop=0}
   moving=depth;slideTo(stack,depth);
 }
 // 화면이 멈춘 위치에 맞춰 상태를 정리한다
@@ -395,7 +393,8 @@ function applyTheme(){
   $('dark').setAttribute('aria-checked',dark);
   document.querySelector('meta[name=theme-color]').content=dark?'#000000':'#ffffff';
 }
-$('dark').onclick=()=>{persist({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});applyTheme()};
+$('dark').onclick=()=>{const ok=persist({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});applyTheme();
+  if(ok&&navigator.standalone)say('맨 위 상태바는 앱을 완전히 종료하고 다시 열면 바뀝니다.')};
 systemDark.addEventListener('change',applyTheme);
 function listRow(text,open,remove){
   const box=el('div','item'), name=button('',text,open??(()=>{}));
@@ -424,22 +423,25 @@ function renderMachines(){
 }
 const pager=$('pager'), nav=document.querySelector('nav');
 let heading=null, dragging=false;
+const LAST=TABS.length-1;
 const movePill=x=>$('pill').style.transform=`translateX(${x*100}%)`;
 const mark=id=>document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
 // 탭에 들어올 때 내용을 새로 그린다. 보던 위치는 유지한다
 function refresh(id){
+  if(id==='friends'){window.renderFriends?.();return}
   const s=$(id==='log'?'logScroll':'calScroll'), y=s.scrollTop;
   if(id==='log'){renderDays();s.scrollTop=y;updateTitle()}else if(id==='cal'){renderCal();s.scrollTop=y}
 }
 function enter(id){
   if(id===tabId)return;
-  document.activeElement.blur();tabId=id;mark(id);refresh(id);
+  document.activeElement.blur();say('');tabId=id;mark(id);refresh(id);
 }
 function tab(id){
   const i=TABS.indexOf(id), again=id===tabId;
   enter(id);
   if(id==='log'){renderDays();toBottom()}
   else if(id==='cal'){calYear=new Date().getFullYear();showCal()}
+  else if(id==='friends'){if(again)window.friendHome?.()}
   else if(again&&depth)showPage(null);
   heading=i;slideTo(pager,i);
   if(Math.abs(pager.scrollLeft-i*pager.clientWidth)<1){heading=null;movePill(i)}
@@ -454,7 +456,7 @@ pager.addEventListener('scroll',e=>{
 pager.addEventListener('touchstart',()=>heading=null,{passive:true});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=e=>{if(e.detail===0)tab(b.dataset.tab)});
 // 하단 탭: 누르거나, 누른 채 옆으로 밀어서 이동
-const slot=x=>{const r=nav.getBoundingClientRect();return Math.max(0,Math.min(2,(x-r.left-5)/((r.width-10)/3)-.5))};
+const slot=x=>{const r=nav.getBoundingClientRect();return Math.max(0,Math.min(LAST,(x-r.left-5)/((r.width-10)/TABS.length)-.5))};
 nav.onpointerdown=e=>{dragging=true;try{nav.setPointerCapture(e.pointerId)}catch(err){}};
 nav.onpointermove=e=>{if(!dragging)return;nav.classList.add('drag');movePill(slot(e.clientX))};
 nav.onpointerup=e=>{if(!dragging)return;dragging=false;nav.classList.remove('drag');const i=Math.round(slot(e.clientX));movePill(i);tab(TABS[i])};
