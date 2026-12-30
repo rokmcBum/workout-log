@@ -1,0 +1,502 @@
+const KEY='gym.v1';
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today=()=>iso(new Date());
+const label=s=>{const [y,m,d]=s.split('-').map(Number);return `${m}월 ${d}일 (${'일월화수목금토'[new Date(y,m-1,d).getDay()]})`};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
+
+let state={entries:[],splits:['푸쉬','풀','레그'],days:{},done:{},touched:null,catalog:null,colors:{}}, broken=false;
+try{const raw=localStorage.getItem(KEY);if(raw)state={...state,...JSON.parse(raw)}}catch(e){broken=true}
+const BRANDS=['Gym80','Hammer Strength','Life Fitness','Technogym','Cybex','Nautilus','Panatta','Matrix','Newtech','프리웨이트'];
+const MACHINES=['Chest Press','Shoulder Press','Lat Pulldown','Seated Row','Leg Press','Leg Extension','Leg Curl'];
+const freshCatalog=()=>Object.fromEntries(BRANDS.map(b=>[b,b==='프리웨이트'?['벤치프레스','스쿼트','데드리프트','바벨 로우','덤벨 컬']:[...MACHINES]]));
+state.catalog??=freshCatalog();
+const COLORS=['#ff9500','#34c759','#af52de','#ff2d55','#00b8c4',
+  '#5856d6','#a2845e','#0088ff','#ff3b30','#ff6b35',
+  '#e6a700','#8cbf26','#00a86b','#009688','#32ade6',
+  '#3451b2','#7d3cff','#d63384','#b03a48','#6e7b8b'];
+const GRAY='#8a8a8e';
+// 지정하지 않은 분할은 순서대로 색을 준다
+const colorOf=name=>!name?GRAY:state.colors[name]??(state.splits.includes(name)?COLORS[state.splits.indexOf(name)%COLORS.length]:GRAY);
+// 순서를 바꿔도 색이 바뀌지 않게 분할마다 색을 고정한다
+state.colors={...Object.fromEntries(state.splits.map(n=>[n,colorOf(n)])),...state.colors};
+// 마지막으로 운동한 날의 다음 분할. 쉰 날은 건너뛰므로 순서가 자연스럽게 밀린다
+function nextSplit(date){
+  const last=[...new Set(state.entries.map(e=>e.date))].filter(d=>d<date&&state.splits.includes(state.days[d])).sort().pop();
+  return last?state.splits[(state.splits.indexOf(state.days[last])+1)%state.splits.length]:'';
+}
+const splitOf=date=>state.days[date]??(date===current()?nextSplit(date):'');
+function setSplit(date,value){
+  if(!persist({days:{...state.days,[date]:value}}))return;
+  $('d'+date)?.refresh();updateTitle(date);
+}
+function splitLabel(button_,date){button_.textContent=splitOf(date)||'분할'}
+function pickSplit(date){
+  const now=splitOf(date);
+  $('sheetTitle').textContent='분할';$('sheetClose').textContent='닫기';$('sheetDone').hidden=true;
+  $('sheetList').replaceChildren(...[...new Set([...state.splits,now].filter(Boolean)),''].map(n=>{
+    const b=button('option split-option',null,()=>{$('sheet').close();setSplit(date,n)}), dot=el('i');
+    dot.style.setProperty('--c',n?colorOf(n):'transparent');
+    b.append(dot,el('span','',n||'분할 없음'));if(n===now)b.append(el('b','','✓'));return b}));
+  $('sheet').showModal();$('sheet').scrollTop=0;
+}
+// 브랜드/머신이 따로 없는 이전 기록은 이름에서 나눈다
+function parts(e){
+  if(!e)return ['',''];
+  if(e.brand!=null)return [e.brand,e.machine??''];
+  const b=Object.keys(state.catalog).find(b=>e.name===b||e.name.startsWith(b+' '));
+  return b?[b,e.name.slice(b.length+1)]:['',e.name];
+}
+// 큰 선택 목록. 모든 항목이 한눈에 보이도록 화면을 크게 쓴다
+function choose(title,options,current,onPick,onAdd,onRemove){
+  $('sheetTitle').textContent=title;$('sheetClose').textContent='취소';$('sheetDone').hidden=true;
+  const pick=v=>{$('sheet').close();onPick(v)};
+  const list=options.map(o=>{const b=button('option',null,()=>pick(o));b.append(el('span','',o));if(o===current)b.append(el('b','','✓'));return b});
+  const foot=el('div','sheet-foot');
+  if(onAdd)foot.append(button('','＋ 직접 추가',()=>{
+    const line=el('div','item'), input=el('input');input.placeholder=title+' 이름';input.enterKeyHint='done';
+    const go=()=>{const v=input.value.trim();if(!v)return;const same=options.find(o=>o.toLowerCase()===v.toLowerCase());if(!same&&!onAdd(v))return;pick(same??v)};
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)go()};
+    line.append(input,button('','추가',go));$('sheetList').replaceChildren(line);input.focus()}));
+  if(onRemove)foot.append(button('del','줄 삭제',()=>{$('sheet').close();onRemove()}));
+  $('sheetList').replaceChildren(...list,...(foot.children.length?[foot]:[]));
+  $('sheet').showModal();document.activeElement.blur();
+  $('sheet').scrollTop=0;list[options.indexOf(current)]?.scrollIntoView({block:'nearest'});
+}
+let calYear=new Date().getFullYear(), page=null, pageBrand='', tabId='log', editing=null, shown=60, titleDate, lastSeen;
+
+const say=t=>{$('msg').textContent=t;$('msg').hidden=!t};
+function persist(patch){
+  if(broken){say('저장된 기록을 읽지 못해 덮어쓰지 않았습니다. 백업에서 복원해 주세요.');return false}
+  const next={...state,...patch};
+  try{localStorage.setItem(KEY,JSON.stringify(next));state=next;say('');return true}
+  catch(e){say('저장하지 못했습니다. 아이폰 저장 공간을 확인해 주세요.');return false}
+}
+// 진행 중인 운동 날짜. 자정을 넘겨도 마지막 입력 후 4시간까지는 같은 운동으로 본다.
+function current(){
+  const t=state.touched;
+  return t&&!state.done[t.date]&&Date.now()-t.at<4*3600e3?t.date:today();
+}
+const entriesOf=date=>state.entries.filter(e=>e.date===date).sort((a,b)=>a.id-b.id);
+const editable=date=>date===editing||(date===current()&&!state.done[date]);
+const previous=(name,date,id)=>name&&state.entries.filter(e=>e.name.trim()===name&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
+const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
+
+function lockedRow(e){
+  const row=el('div','row'), [brand,machine]=parts(e), names=el('div','pick');
+  if(brand)names.append(el('span','brand',brand));
+  names.append(el('span','machine',machine||(brand?'머신 선택':'이름 없는 운동')));row.append(names);
+  for(let i=0;i<5;i++){const box=el('div','set');box.append(el('span','w',e.sets[i]?.w??''),el('span','r',e.sets[i]?.r??''));row.append(box)}
+  row.onclick=ev=>{
+    const cell=ev.target.closest('.set'), index=cell?[...row.querySelectorAll('.set')].indexOf(cell):-1;
+    const kind=ev.target.closest('.w')?'.w':'.r', part=ev.target.closest('.brand')?'.brand':ev.target.closest('.machine')?'.machine':null;
+    const place=[...row.parentNode.children].indexOf(row), top=row.getBoundingClientRect().top;
+    if(!unlock(e.date))return;
+    const next=$('d'+e.date).querySelectorAll('.row')[place];
+    $('logScroll').scrollTop+=next.getBoundingClientRect().top-top;
+    if(part==='.brand')next.querySelector('button.brand').click();
+    else if(part==='.machine')next.querySelector('textarea').focus();
+    else if(index<0)return;
+    else if(index>=0)next.querySelectorAll('.set')[index].querySelector(kind).focus();
+  };
+  return row;
+}
+function unlock(date){
+  const done={...state.done};delete done[date];
+  if(date===today()&&!persist({done}))return false;
+  editing=date;renderDays();return true;
+}
+function editRow(date,entry){
+  let id=entry?.id??null, [brand,machine]=parts(entry);
+  const row=el('div','row edit'), box0=el('div','pick'), cells=[];
+  const brandBtn=button('brand',null,()=>choose('브랜드',Object.keys(state.catalog),brand,
+    v=>{if(v!==brand){brand=v;machine=''}drawName();save();drawTools();if(!machine)input.focus()},
+    v=>persist({catalog:{...state.catalog,[v]:[...MACHINES]}}),remove));
+  const input=el('textarea','machine');input.rows=1;input.placeholder='머신 이름';input.setAttribute('aria-label','머신 이름');input.enterKeyHint='next';
+  input.value=machine;
+  const fullName=()=>[brand,machine].filter(Boolean).join(' ');
+  function drawName(){brandBtn.textContent=brand||'브랜드 선택';brandBtn.classList.toggle('empty',!brand);input.value=machine;fit(input)}
+  brandBtn.textContent=brand||'브랜드 선택';brandBtn.classList.toggle('empty',!brand);box0.append(brandBtn,input);row.append(box0);
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();cells[0].w.focus()}});
+  input.addEventListener('focus',()=>setTimeout(()=>document.activeElement===input&&row.scrollIntoView({block:'center',behavior:'smooth'}),300));
+  // 다 적고 나면 새 이름을 그 브랜드 목록에 기억해 둔다
+  input.addEventListener('change',()=>{const v=machine.trim(), list=state.catalog[brand];
+    if(v&&list&&!list.some(x=>x.toLowerCase()===v.toLowerCase()))persist({catalog:{...state.catalog,[brand]:[...list,v]}})});
+  for(let i=0;i<5;i++){
+    const box=el('div','set'), w=el('input','w'), r=el('input','r');
+    w.inputMode='decimal';r.inputMode='numeric';
+    w.setAttribute('aria-label',`${i+1}세트 무게`);r.setAttribute('aria-label',`${i+1}세트 개수`);
+    w.value=entry?.sets[i]?.w??'';r.value=entry?.sets[i]?.r??'';
+    if(!entry&&i===0){w.placeholder='kg';r.placeholder='회'}
+    box.append(w,r);row.append(box);cells.push({w,r});
+  }
+  const tools=el('div','tools');row.append(tools);
+  row.isEmpty=()=>!fullName()&&!cells.some(c=>c.w.value||c.r.value);
+  function save(){
+    const data={name:fullName(),brand,machine,sets:cells.map(c=>({w:c.w.value,r:c.r.value}))};
+    const touched=date===current()?{date,at:Date.now()}:state.touched;
+    if(id===null){
+      if(row.isEmpty())return;
+      const made={id:Math.max(Date.now(),...state.entries.map(e=>e.id+1)),date,...data};
+      const days=date===current()&&state.days[date]===undefined&&nextSplit(date)?{...state.days,[date]:nextSplit(date)}:state.days;
+      if(persist({entries:[...state.entries,made],touched,days}))id=made.id;
+    }else persist({entries:state.entries.map(e=>e.id===id?{...e,...data}:e),touched});
+    sync();
+  }
+  function remove(){
+    if(!row.isEmpty()&&!confirm(`'${fullName()||'이름 없는 운동'}' 줄을 삭제할까요?`))return;
+    if(id===null||persist({entries:state.entries.filter(e=>e.id!==id)})){row.remove();sync()}
+  }
+  function drawTools(){
+    const items=[], typing=document.activeElement===input;
+    const tap=(cls,text,fn)=>{const b=button(cls,text,fn);b.onpointerdown=b.onmousedown=e=>e.preventDefault();items.push(b)};
+    const key=s=>s.toLowerCase().replace(/\s/g,'');
+    if(typing&&key(machine)){
+      const pool=state.catalog[brand]??[...new Set(Object.values(state.catalog).flat())];
+      pool.filter(n=>key(n).includes(key(machine))&&n!==machine).slice(0,5)
+        .forEach(n=>{tap('',null,()=>{machine=n;drawName();save();drawTools()});
+        const b=items.at(-1), text=el('span'), at=n.toLowerCase().indexOf(machine.trim().toLowerCase()), len=machine.trim().length;
+        if(at<0)text.textContent=n;else text.append(n.slice(0,at),el('mark','',n.slice(at,at+len)),n.slice(at+len));
+        b.append(text)});
+    }
+    const suggesting=items.length>0;
+    const p=!suggesting&&machine&&previous(fullName(),date,id), canFill=p&&!cells.some(c=>c.w.value||c.r.value);
+    if(canFill)tap('chip','지난 기록 채우기',()=>{cells.forEach((c,i)=>{c.w.value=p.sets[i]?.w??'';c.r.value=p.sets[i]?.r??''});save();drawTools()});
+    if(!suggesting)tap('chip del','줄 삭제',remove);
+    tools.classList.toggle('list',suggesting);
+    row.classList.toggle('suggest',!!canFill);
+    tools.replaceChildren(...items);
+  }
+  row.addEventListener('input',e=>{const t=e.target;
+    if(t===input){machine=t.value.replace(/\n/g,' ');fit(t)}else t.value=t.value.replace(',','.').replace(t.classList.contains('w')?/[^0-9.]/g:/[^0-9]/g,'');
+    save();drawTools()});
+  row.addEventListener('focusin',drawTools);
+  return row;
+}
+// 운동 종료 버튼은 기록이 하나라도 있어야 누를 수 있다
+function sync(){document.querySelectorAll('.finish').forEach(b=>b.disabled=!entriesOf(b.dataset.date).length)}
+
+function dayBlock(date){
+  const sec=el('div','day-block'), divider=el('div','divider'), rows=el('div'), items=entriesOf(date);
+  sec.id='d'+date;
+  const year=date.slice(0,4)===today().slice(0,4)?'':date.slice(0,4)+'년 ';
+  const info=el('span'), canEdit=editable(date), pick=button('split-name',null,()=>pickSplit(date));
+  pick.setAttribute('aria-label',label(date)+' 분할 선택');
+  sec.refresh=()=>{
+    const split=splitOf(date);
+    split?sec.style.setProperty('--split',colorOf(split)):sec.style.removeProperty('--split');
+    info.replaceChildren(year+label(date));
+    if(canEdit){splitLabel(pick,date);info.append(pick)}
+    else if(split){const tag=el('span','tag',split);tag.style.setProperty('--split',colorOf(split));info.append(' · ',tag)}
+    if(state.done[date])info.append(' · 운동 완료');
+  };
+  sec.refresh();divider.append(info);sec.append(divider,rows);
+  if(editable(date)){
+    rows.append(...items.map(e=>editRow(date,e)));
+    if(!items.length)rows.append(editRow(date));
+    const actions=el('div','actions'), isCurrent=date===current();
+    const add=button('add round',null,()=>{
+      const last=rows.lastElementChild;
+      const row=last?.isEmpty?.()?last:editRow(date);if(row!==last)rows.append(row);
+      row.querySelector('.brand').click()});
+    add.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';add.setAttribute('aria-label','운동 추가');
+    const finish=button('finish round',null,()=>{
+      document.activeElement.blur();
+      if(persist({done:{...state.done,[date]:true}})){editing=null;renderDays();toBottomOr(date)}});
+    finish.innerHTML='<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';finish.setAttribute('aria-label',isCurrent?'운동 종료':'수정 완료');
+    add.onpointerdown=finish.onpointerdown=e=>e.preventDefault();
+    finish.dataset.date=date;finish.disabled=!items.length;
+    actions.append(add,finish);sec.append(actions);
+  }else{
+    rows.append(...items.map(lockedRow));
+    divider.append(button('','수정',()=>{if(unlock(date))toBottomOr(date)}));
+  }
+  return sec;
+}
+function allDates(){
+  return [...new Set([current(),editing,...Object.keys(state.days).filter(d=>state.days[d]),...state.entries.map(e=>e.date)].filter(Boolean))].sort();
+}
+// 오래된 날짜가 위, 최근 날짜가 아래
+function renderDays(){
+  lastSeen=current();
+  const all=allDates(), from=Math.max(0,Math.min(all.length-shown,editing?all.indexOf(editing):all.length));
+  $('older').hidden=!from;
+  $('days').replaceChildren(...all.slice(from).map(dayBlock));
+  document.querySelectorAll('textarea').forEach(fit);
+  updateTitle();
+}
+const headerHeight=()=>document.querySelector('#log header').offsetHeight;
+const atBottom=()=>{const s=$('logScroll');return s.clientHeight+s.scrollTop>=s.scrollHeight-60};
+function toBottom(){$('logScroll').scrollTop=$('logScroll').scrollHeight;updateTitle()}
+function toDate(date){const s=$('d'+date);if(s)$('logScroll').scrollTop+=s.getBoundingClientRect().top-headerHeight()+1;updateTitle(date)}
+function toBottomOr(date){date===allDates().at(-1)?toBottom():toDate(date)}
+// 큰 제목: 맨 아래에서는 가장 최근 날짜, 위로 올리면 화면 위쪽에 걸린 날짜
+function updateTitle(forced){
+  const blocks=[...$('days').children];if(!blocks.length)return;
+  let block=blocks[0];
+  for(const b of blocks){if(b.getBoundingClientRect().top<=headerHeight()+24)block=b}
+  if(atBottom())block=blocks.at(-1);
+  if(typeof forced==='string')block=$('d'+forced)??block;
+  titleDate=block.id.slice(1);
+  $('title').textContent=label(titleDate);
+  const now=splitOf(titleDate);
+  splitLabel($('split'),titleDate);
+  $('split').style.setProperty('--split',now?colorOf(now):'var(--tint)');
+}
+$('split').onclick=()=>pickSplit(titleDate);
+$('logScroll').addEventListener('scroll',()=>updateTitle(),{passive:true});
+$('older').onclick=()=>{const s=$('logScroll'), h=s.scrollHeight;shown+=60;renderDays();s.scrollTop+=s.scrollHeight-h};
+
+function openDate(date){
+  if(!entriesOf(date).length&&date!==current())editing=date;
+  tab('log');toBottomOr(date);
+}
+function showDay(date){
+  $('sheetTitle').textContent=label(date)+(state.days[date]?' · '+state.days[date]:'');
+  $('sheetClose').textContent='닫기';$('sheetDone').hidden=true;
+  const items=entriesOf(date).map(e=>el('div','item',e.name||'이름 없는 운동'));
+  $('sheetList').replaceChildren(...(items.length?items:[el('div','item','기록이 없습니다')]),
+    button('option add-new',items.length?'기록 탭에서 보기':'이 날짜에 기록하기',()=>{$('sheet').close();openDate(date)}));
+  $('sheet').showModal();$('sheet').scrollTop=0;
+}
+function renderCal(){
+  $('calTitle').textContent=`${calYear}년`;
+  const has=new Set(state.entries.map(e=>e.date)), blocks=[];
+  for(let k=0;k<12;k++){
+    const start=new Date(calYear,k,1), y=start.getFullYear(), m=start.getMonth();
+    const block=el('div','month-block'), grid=el('div','grid');
+    for(let i=0;i<start.getDay();i++)grid.append(el('span'));
+    for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
+      const s=iso(new Date(y,m,d)), live=s===current()&&!state.done[s];
+      const b=button('day'+(has.has(s)?' has':'')+(has.has(s)&&live?' live':'')+(s===today()?' today':''),null,()=>showDay(s));
+      b.append(el('i','',d));b.dataset.date=s;b.disabled=s>today();
+      if(has.has(s))b.style.setProperty('--split',colorOf(state.days[s]));
+      b.setAttribute('aria-label',label(s)+(has.has(s)?' 운동 '+(state.days[s]??''):''));grid.append(b);
+    }
+    block.dataset.month=m;block.append(el('h3','',`${m+1}월`),grid);blocks.push(block);
+  }
+  $('months').replaceChildren(...blocks);
+  $('legend').replaceChildren(...state.splits.map(n=>{const s=el('span','',n);s.style.setProperty('--split',colorOf(n));return s}));
+}
+// 올해는 이번 달, 다른 해는 1월부터 보여준다
+function showCal(){
+  renderCal();
+  const s=$('calScroll'), now=new Date();s.scrollTop=0;
+  if(calYear===now.getFullYear()&&now.getMonth())s.scrollTop=$('months').children[now.getMonth()].getBoundingClientRect().top-s.querySelector('header').offsetHeight;
+}
+function pickYear(){
+  const this_=new Date().getFullYear(), used=state.entries.map(e=>+e.date.slice(0,4));
+  const from=Math.min(this_-5,calYear,...used), to=Math.max(this_+5,calYear,...used);
+  const years=Array.from({length:to-from+1},(_,i)=>`${from+i}년`);
+  choose('년도',years,`${calYear}년`,v=>{calYear=parseInt(v);showCal()});
+}
+$('calTitle').onclick=pickYear;
+// 끄는 줄은 그대로 두고 다른 줄을 옮겨야 터치가 끊기지 않는다
+function dragToSort(handle,box){
+  let on=false;
+  handle.onpointerdown=e=>{e.preventDefault();on=true;box.classList.add('moving');try{handle.setPointerCapture(e.pointerId)}catch(err){}};
+  handle.onpointermove=e=>{if(!on)return;
+    const middle=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2};
+    let prev=box.previousElementSibling,next=box.nextElementSibling;
+    while(prev&&e.clientY<middle(prev)){box.after(prev);prev=box.previousElementSibling}
+    while(next?.dataset.name&&e.clientY>middle(next)){box.before(next);next=box.nextElementSibling}};
+  handle.onpointerup=handle.onpointercancel=()=>{if(!on)return;on=false;
+    persist({splits:[...$('splits').children].map(c=>c.dataset.name).filter(Boolean)});renderSplits()};
+}
+function renderSplits(){
+  const rows=state.splits.map((n,i)=>{
+    const box=el('div','item'), input=el('input');
+    input.value=n;input.setAttribute('aria-label','분할 이름');
+    input.onchange=()=>{const v=input.value.trim();
+      if(!v||state.splits.includes(v)){input.value=n;return}
+      persist({colors:{...state.colors,[v]:colorOf(n)},splits:state.splits.map((x,j)=>j===i?v:x),days:Object.fromEntries(Object.entries(state.days).map(([k,x])=>[k,x===n?v:x]))});renderSplits()};
+    box.append(input,button('del','삭제',()=>{if(confirm(`'${n}' 분할을 삭제할까요?`)){persist({colors:{...state.colors,[n]:colorOf(n)},splits:state.splits.filter((_,j)=>j!==i)});renderSplits()}}));
+    const dot=button('dot',null,()=>pickColor(n));
+    dot.style.setProperty('--c',colorOf(n));dot.setAttribute('aria-label',n+' 색 바꾸기');
+    box.prepend(dot);box.dataset.name=n;
+    const handle=el('span','handle','≡');handle.setAttribute('aria-label',n+' 순서 바꾸기');
+    input.after(handle);dragToSort(handle,box);
+    return box});
+  const add=el('div','item'), input=el('input');
+  input.placeholder='새 분할 (예: 어깨)';
+  const go=()=>{const v=input.value.trim();if(v&&!state.splits.includes(v)&&persist({splits:[...state.splits,v],colors:{...state.colors,[v]:COLORS.find(c=>!state.splits.some(n=>colorOf(n)===c))??COLORS[0]}}))renderSplits()};
+  input.onkeydown=e=>{if(e.key==='Enter')go()};
+  add.append(input,button('','추가',go));
+  $('splits').replaceChildren(...rows,add);
+}
+const TABS=['log','cal','set'];
+// 색상 막대와 밝기 막대로 직접 고른다
+function hslToHex(h,s,l){
+  const f=n=>{const k=(n+h/30)%12, v=l/100-s/100*Math.min(l/100,1-l/100)*Math.max(-1,Math.min(k-3,9-k,1));return Math.round(v*255).toString(16).padStart(2,'0')};
+  return '#'+f(0)+f(8)+f(4);
+}
+function hexToHsl(hex){
+  const [r,g,b]=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255), max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min, l=(max+min)/2;
+  const h=!d?0:max===r?((g-b)/d+6)%6:max===g?(b-r)/d+2:(r-g)/d+4;
+  return [Math.round(h*60),d?Math.round(d/(1-Math.abs(2*l-1))*100):0,Math.round(l*100)];
+}
+function pickColor(name){
+  $('sheetTitle').textContent=name+' 색';$('sheetClose').textContent='취소';$('sheetDone').hidden=false;
+  let [hue,sat,light]=hexToHsl(colorOf(name)), color=colorOf(name);
+  sat=Math.max(sat,75);
+  const preview=el('div','preview');
+  const slider=(text,min,max,value)=>{const box=el('label','slider',text), input=el('input');input.type='range';input.min=min;input.max=max;input.value=value;box.append(input);return [box,input]};
+  const [hueBox,h]=slider('색상',0,359,hue), [lightBox,l]=slider('밝기',25,75,light);
+  const paint=()=>{
+    preview.style.setProperty('--c',color);
+    h.style.setProperty('--track',`linear-gradient(90deg,${[0,60,120,180,240,300,360].map(x=>hslToHex(x%360,sat,+l.value)).join()})`);
+    l.style.setProperty('--track',`linear-gradient(90deg,${[25,50,75].map(x=>hslToHex(+h.value,sat,x)).join()})`);
+  };
+  h.oninput=l.oninput=()=>{color=hslToHex(+h.value,sat,+l.value);paint()};
+  paint();
+  $('sheetDone').onclick=()=>{persist({colors:{...state.colors,[name]:color}});$('sheet').close();renderSplits();renderDays();renderCal()};
+  $('sheetList').replaceChildren(preview,hueBox,lightBox);$('sheet').showModal();$('sheet').scrollTop=0;
+}
+const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupPage:'백업'};
+// 설정 하위 화면은 옆에 붙여 두고 스크롤로 오간다. 손가락으로 밀면 그대로 뒤로 간다
+const stack=$('stack');let depth=0, moving=null;
+const slideTo=(box,i,instant)=>box.scrollTo({left:i*box.clientWidth,behavior:instant?'instant':'smooth'});
+function showPage(id){
+  document.activeElement.blur();page=id;
+  if(!id){depth=0;moving=0;slideTo(stack,0);if(!stack.scrollLeft)settle(0);return}
+  if(id==='machinePage'){depth=2;$('sub2').hidden=false;$('subTitle2').textContent=pageBrand;renderMachines();$('sub2').scrollTop=0}
+  else{depth=1;$('sub').hidden=false;$('sub2').hidden=true;$('subTitle').textContent=PAGE_NAMES[id];
+    for(const p of ['splitPage','brandPage','backupPage'])$(p).hidden=p!==id;
+    if(id==='splitPage')renderSplits();if(id==='brandPage')renderCatalog();$('sub').scrollTop=0}
+  moving=depth;slideTo(stack,depth);
+}
+// 화면이 멈춘 위치에 맞춰 상태를 정리한다
+function settle(i){depth=i;moving=null;$('sub').hidden=i<1;$('sub2').hidden=i<2;page=i===0?null:i===2?'machinePage':page==='machinePage'?'brandPage':page}
+stack.addEventListener('scroll',()=>{
+  const at=stack.scrollLeft/stack.clientWidth, i=Math.round(at);
+  if(Math.abs(at-i)>.01)return;
+  if(moving!==null){if(i===moving)settle(i)}else if(i<depth)settle(i);
+},{passive:true});
+stack.addEventListener('touchstart',()=>moving=null,{passive:true});
+$('back').onclick=()=>showPage(null);
+$('back2').onclick=()=>{page='brandPage';depth=moving=1;slideTo(stack,1)};
+document.querySelectorAll('.nav-row[data-page]').forEach(b=>b.onclick=()=>showPage(b.dataset.page));
+// 다크 모드: 누르기 전에는 아이폰 설정을 따른다
+const systemDark=matchMedia('(prefers-color-scheme: dark)');
+function applyTheme(){
+  const dark=state.theme?state.theme==='dark':systemDark.matches;
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  $('dark').setAttribute('aria-checked',dark);
+  document.querySelector('meta[name=theme-color]').content=dark?'#000000':'#ffffff';
+}
+$('dark').onclick=()=>{persist({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});applyTheme()};
+systemDark.addEventListener('change',applyTheme);
+function listRow(text,open,remove){
+  const box=el('div','item'), name=button('',text,open??(()=>{}));
+  name.style.cssText='flex:1;text-align:left;color:var(--text)';
+  box.append(name,button('del','삭제',remove));return box;
+}
+function addRow(placeholder,add){
+  const box=el('div','item'), input=el('input');input.placeholder=placeholder;
+  const go=()=>{const v=input.value.trim();if(v)add(v)};
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)go()};
+  box.append(input,button('','추가',go));return box;
+}
+function renderCatalog(){
+  const rows=Object.keys(state.catalog).map(brand=>listRow(brand+'  ›',()=>{pageBrand=brand;showPage('machinePage','from-right')},()=>{
+    if(!confirm(`'${brand}' 브랜드를 목록에서 지울까요? 지난 기록은 남습니다.`))return;
+    const next={...state.catalog};delete next[brand];persist({catalog:next});renderCatalog()}));
+  rows.push(addRow('새 브랜드',v=>{if(!state.catalog[v]){persist({catalog:{...state.catalog,[v]:[]}});renderCatalog()}}));
+  $('catalog').replaceChildren(...rows);
+}
+function renderMachines(){
+  const list=state.catalog[pageBrand]??[];
+  const set=next=>{persist({catalog:{...state.catalog,[pageBrand]:next}});renderMachines()};
+  const rows=list.map(m=>listRow(m,null,()=>{if(confirm(`'${m}'을(를) 목록에서 지울까요? 지난 기록은 남습니다.`))set(list.filter(x=>x!==m))}));
+  rows.push(addRow('새 머신',v=>{if(!list.includes(v))set([...list,v])}));
+  $('machines').replaceChildren(...rows);
+}
+const pager=$('pager'), nav=document.querySelector('nav');
+let heading=null, dragging=false;
+const movePill=x=>$('pill').style.transform=`translateX(${x*100}%)`;
+const mark=id=>document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===id));
+// 탭에 들어올 때 내용을 새로 그린다. 보던 위치는 유지한다
+function refresh(id){
+  const s=$(id==='log'?'logScroll':'calScroll'), y=s.scrollTop;
+  if(id==='log'){renderDays();s.scrollTop=y;updateTitle()}else if(id==='cal'){renderCal();s.scrollTop=y}
+}
+function enter(id){
+  if(id===tabId)return;
+  document.activeElement.blur();tabId=id;mark(id);refresh(id);
+}
+function tab(id){
+  const i=TABS.indexOf(id), again=id===tabId;
+  enter(id);
+  if(id==='log'){renderDays();toBottom()}
+  else if(id==='cal'){calYear=new Date().getFullYear();showCal()}
+  else if(again&&depth)showPage(null);
+  heading=i;slideTo(pager,i);
+  if(Math.abs(pager.scrollLeft-i*pager.clientWidth)<1){heading=null;movePill(i)}
+}
+pager.addEventListener('scroll',e=>{
+  if(e.target!==pager||!pager.clientWidth)return;
+  const at=pager.scrollLeft/pager.clientWidth;
+  if(!dragging)movePill(at);
+  if(heading!==null){if(Math.abs(at-heading)<.01)heading=null;return}
+  enter(TABS[Math.round(at)]);
+},{passive:true});
+pager.addEventListener('touchstart',()=>heading=null,{passive:true});
+document.querySelectorAll('nav button').forEach(b=>b.onclick=e=>{if(e.detail===0)tab(b.dataset.tab)});
+// 하단 탭: 누르거나, 누른 채 옆으로 밀어서 이동
+const slot=x=>{const r=nav.getBoundingClientRect();return Math.max(0,Math.min(2,(x-r.left-5)/((r.width-10)/3)-.5))};
+nav.onpointerdown=e=>{dragging=true;try{nav.setPointerCapture(e.pointerId)}catch(err){}};
+nav.onpointermove=e=>{if(!dragging)return;nav.classList.add('drag');movePill(slot(e.clientX))};
+nav.onpointerup=e=>{if(!dragging)return;dragging=false;nav.classList.remove('drag');const i=Math.round(slot(e.clientX));movePill(i);tab(TABS[i])};
+nav.onpointercancel=()=>{dragging=false;nav.classList.remove('drag');movePill(TABS.indexOf(tabId))};
+$('sheetClose').onclick=()=>$('sheet').close();
+$('sheet').onclick=e=>{if(e.target===$('sheet'))$('sheet').close()};
+$('export').onclick=async()=>{
+  const {touched,...data}=state;
+  const file=new File([JSON.stringify(data,null,1)],`운동기록_${today()}.json`,{type:'application/json'});
+  if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const data=JSON.parse(await f.text()), list=data.entries;
+    if(!Array.isArray(list)||!list.every(x=>x.id&&typeof x.name==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&Array.isArray(x.sets)))throw 0;
+    if(!confirm(`백업의 기록 ${list.length}개로 바꿀까요? 지금 기록 ${state.entries.length}개는 사라집니다.`))return;
+    broken=false;
+    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
+  }catch(err){alert('이 앱의 백업 파일이 아닙니다.')}
+};
+// 탭 바는 키보드가 실제로 올라와 있을 때만 숨긴다. 그래야 숨은 채로 남지 않는다
+const view=window.visualViewport;let full=view?view.height:innerHeight;
+function keyboard(){
+  if(!view)return;
+  full=Math.max(full,view.height);
+  const typing=!!document.activeElement?.matches('input:not([type=range]),textarea')&&full-view.height>150;
+  document.body.classList.toggle('typing',typing);
+  if(!typing)scrollTo(0,0);
+}
+view?.addEventListener('resize',keyboard);
+document.addEventListener('focusin',keyboard);
+document.addEventListener('focusout',()=>setTimeout(keyboard,50));
+// 다른 앱에 다녀오면 화면 상태를 처음부터 다시 맞춘다
+function wake(){
+  document.activeElement?.blur?.();document.body.classList.remove('typing');
+  dragging=false;nav.classList.remove('drag');heading=moving=null;
+  scrollTo(0,0);
+  for(const s of document.querySelectorAll('.scroll')){const y=s.scrollTop;s.style.overflowY='hidden';void s.offsetHeight;s.style.overflowY='';s.scrollTop=y}
+  const i=TABS.indexOf(tabId);slideTo(pager,i,true);movePill(i);slideTo(stack,depth,true);
+  if(lastSeen!==current()){editing=null;tab('log')}
+}
+document.addEventListener('visibilitychange',()=>document.hidden?document.activeElement?.blur?.():wake());
+addEventListener('pageshow',e=>{if(e.persisted)wake()});
+addEventListener('resize',()=>{const i=TABS.indexOf(tabId);slideTo(pager,i,true);slideTo(stack,depth,true)});
+// 아이폰에서 누를 때 반응(:active)이 보이게 한다
+document.addEventListener('touchstart',()=>{},{passive:true});
+history.scrollRestoration='manual';
+applyTheme();renderDays();showCal();requestAnimationFrame(toBottom);
+if(broken)say('저장된 기록을 읽지 못했습니다. 백업에서 복원해 주세요.');
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
