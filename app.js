@@ -71,7 +71,7 @@ const say=t=>{$('msg').textContent=t;$('msg').hidden=!t};
 function persist(patch){
   if(broken){say('저장된 기록을 읽지 못해 덮어쓰지 않았습니다. 백업에서 복원해 주세요.');return false}
   const next={...state,...patch};
-  try{localStorage.setItem(KEY,JSON.stringify(next));state=next;say('');return true}
+  try{localStorage.setItem(KEY,JSON.stringify(next));state=next;say('');window.cloudDirty?.();return true}
   catch(e){say('저장하지 못했습니다. 아이폰 저장 공간을 확인해 주세요.');return false}
 }
 // 진행 중인 운동 날짜. 자정을 넘겨도 마지막 입력 후 4시간까지는 같은 운동으로 본다.
@@ -84,11 +84,16 @@ const editable=date=>date===editing||(date===current()&&!state.done[date]);
 const previous=(name,date,id)=>name&&state.entries.filter(e=>e.name.trim()===name&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
 const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
 
-function lockedRow(e){
+// 읽기만 하는 한 줄. 내 지난 기록과 친구 기록이 같이 쓴다
+function staticRow(e){
   const row=el('div','row'), [brand,machine]=parts(e), names=el('div','pick');
   if(brand)names.append(el('span','brand',brand));
   names.append(el('span','machine',machine||(brand?'머신 선택':'이름 없는 운동')));row.append(names);
-  for(let i=0;i<5;i++){const box=el('div','set');box.append(el('span','w',e.sets[i]?.w??''),el('span','r',e.sets[i]?.r??''));row.append(box)}
+  for(let i=0;i<5;i++){const box=el('div','set');box.append(el('span','w',e.sets?.[i]?.w??''),el('span','r',e.sets?.[i]?.r??''));row.append(box)}
+  return row;
+}
+function lockedRow(e){
+  const row=staticRow(e);
   row.onclick=ev=>{
     const cell=ev.target.closest('.set'), index=cell?[...row.querySelectorAll('.set')].indexOf(cell):-1;
     const kind=ev.target.closest('.w')?'.w':'.r', part=ev.target.closest('.brand')?'.brand':ev.target.closest('.machine')?'.machine':null;
@@ -354,21 +359,25 @@ function pickColor(name){
   $('sheetDone').onclick=()=>{persist({colors:{...state.colors,[name]:color}});$('sheet').close();renderSplits();renderDays();renderCal()};
   $('sheetList').replaceChildren(preview,hueBox,lightBox);$('sheet').showModal();$('sheet').scrollTop=0;
 }
-const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupPage:'백업'};
+const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupPage:'백업',friendPage:'친구'};
+// 두 단계 들어간 화면과 그 앞 화면
+const PARENT={machinePage:'brandPage',friendLogPage:'friendPage'};
 // 설정 하위 화면은 옆에 붙여 두고 스크롤로 오간다. 손가락으로 밀면 그대로 뒤로 간다
 const stack=$('stack');let depth=0, moving=null;
 const slideTo=(box,i,instant)=>box.scrollTo({left:i*box.clientWidth,behavior:instant?'instant':'smooth'});
 function showPage(id){
   document.activeElement.blur();page=id;
   if(!id){depth=0;moving=0;slideTo(stack,0);if(!stack.scrollLeft)settle(0);return}
-  if(id==='machinePage'){depth=2;$('sub2').hidden=false;$('subTitle2').textContent=pageBrand;renderMachines();$('sub2').scrollTop=0}
+  if(PARENT[id]){depth=2;$('sub2').hidden=false;$('machines').hidden=id!=='machinePage';$('friendLog').hidden=id!=='friendLogPage';
+    if(id==='machinePage'){$('subTitle2').textContent=pageBrand;renderMachines()}else window.renderFriendLog?.();
+    $('sub2').scrollTop=0}
   else{depth=1;$('sub').hidden=false;$('sub2').hidden=true;$('subTitle').textContent=PAGE_NAMES[id];
-    for(const p of ['splitPage','brandPage','backupPage'])$(p).hidden=p!==id;
-    if(id==='splitPage')renderSplits();if(id==='brandPage')renderCatalog();$('sub').scrollTop=0}
+    for(const p of Object.keys(PAGE_NAMES))$(p).hidden=p!==id;
+    if(id==='splitPage')renderSplits();if(id==='brandPage')renderCatalog();if(id==='friendPage')window.renderFriends?.();$('sub').scrollTop=0}
   moving=depth;slideTo(stack,depth);
 }
 // 화면이 멈춘 위치에 맞춰 상태를 정리한다
-function settle(i){depth=i;moving=null;$('sub').hidden=i<1;$('sub2').hidden=i<2;page=i===0?null:i===2?'machinePage':page==='machinePage'?'brandPage':page}
+function settle(i){depth=i;moving=null;$('sub').hidden=i<1;$('sub2').hidden=i<2;page=i===0?null:i===2?page:PARENT[page]??page}
 stack.addEventListener('scroll',()=>{
   const at=stack.scrollLeft/stack.clientWidth, i=Math.round(at);
   if(Math.abs(at-i)>.01)return;
@@ -376,7 +385,7 @@ stack.addEventListener('scroll',()=>{
 },{passive:true});
 stack.addEventListener('touchstart',()=>moving=null,{passive:true});
 $('back').onclick=()=>showPage(null);
-$('back2').onclick=()=>{page='brandPage';depth=moving=1;slideTo(stack,1)};
+$('back2').onclick=()=>{page=PARENT[page]??page;depth=moving=1;slideTo(stack,1)};
 document.querySelectorAll('.nav-row[data-page]').forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 // 다크 모드: 누르기 전에는 아이폰 설정을 따른다
 const systemDark=matchMedia('(prefers-color-scheme: dark)');

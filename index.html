@@ -113,6 +113,11 @@ mark{background:none;color:var(--tint);font-weight:700}
 .item input{flex:1;text-align:left;font-size:18px}
 .item button{white-space:nowrap}
 .note{font-size:13px;line-height:1.6;color:var(--sub);margin:18px 20px}
+.group{margin:26px 20px 0;font-size:13px;font-weight:600;color:var(--sub)}
+.item .name{flex:1;min-width:0;text-align:left;color:var(--text);overflow:hidden;text-overflow:ellipsis}
+.item .name small{display:block;font-size:13px;color:var(--sub);margin-top:2px}
+.item .code{flex:1;font-size:24px;font-weight:700;letter-spacing:3px;-webkit-user-select:text;user-select:text}
+#friendLog .row{cursor:default}
 #splits .item{gap:6px;padding-top:12px;padding-bottom:12px}
 #splits .item.moving{background:var(--fill)}
 #splits .dot{width:52px;height:52px;border-radius:50%;padding:0;flex:none;margin:0 16px 0 -6px;background:radial-gradient(circle,var(--c) 0 16px,transparent 17px)}
@@ -170,6 +175,7 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
   <div class="slide scroll" id="menu"><header><h1>설정</h1></header>
 <button class="nav-row" data-page="splitPage"><span class="ico" style="--c:#ff9500"><svg viewBox="0 0 24 24"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg></span><span class="text more">운동 분할</span></button>
 <button class="nav-row" data-page="brandPage"><span class="ico" style="--c:#0088ff"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010"/></svg></span><span class="text more">브랜드 목록</span></button>
+<button class="nav-row" data-page="friendPage"><span class="ico" style="--c:#ff2d55"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 14.200A6.500 6.500 0 0 1 21.500 20"/></svg></span><span class="text more">친구</span></button>
 <button class="nav-row" data-page="backupPage"><span class="ico" style="--c:#34c759"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></span><span class="text more">백업</span></button>
 <button class="nav-row" id="dark" role="switch"><span class="ico" style="--c:#5856d6"><svg viewBox="0 0 24 24"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg></span><span class="text">다크 모드<span class=switch></span></span></button>
   </div>
@@ -182,9 +188,10 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
     <p class="note">기록은 이 아이폰에만 저장됩니다. 가끔 백업 파일을 '파일' 앱이나 iCloud Drive에 저장해 두세요.</p>
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
+  <div class="page" id="friendPage" hidden><div id="friends"></div></div>
 
   </div>
-  <div class="slide scroll" id="sub2" hidden><header><div class="bar"><button class="round back" id="back2" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="subTitle2"></h1></header><div id="machines"></div></div>
+  <div class="slide scroll" id="sub2" hidden><header><div class="bar"><button class="round back" id="back2" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="subTitle2"></h1></header><div id="machines"></div><div id="friendLog" hidden></div></div>
 </div></section>
 </div></div>
 <p id="msg" role="status" hidden></p>
@@ -194,5 +201,7 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
 <button data-tab="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><path d="M19.400 15a1.650 1.650 0 0 0 .330 1.820l.060.060a2 2 0 1 1-2.830 2.830l-.060-.060a1.650 1.650 0 0 0-1.820-.330 1.650 1.650 0 0 0-1 1.510V21a2 2 0 0 1-4 0v-.090A1.650 1.650 0 0 0 9 19.400a1.650 1.650 0 0 0-1.820.330l-.060.060a2 2 0 1 1-2.830-2.830l.060-.060a1.650 1.650 0 0 0 .330-1.820 1.650 1.650 0 0 0-1.510-1H3a2 2 0 0 1 0-4h.090A1.650 1.650 0 0 0 4.600 9a1.650 1.650 0 0 0-.330-1.820l-.060-.060a2 2 0 1 1 2.830-2.830l.060.060a1.650 1.650 0 0 0 1.820.330H9a1.650 1.650 0 0 0 1-1.510V3a2 2 0 0 1 4 0v.090a1.650 1.650 0 0 0 1 1.510 1.650 1.650 0 0 0 1.820-.330l.060-.060a2 2 0 1 1 2.830 2.830l-.060.060a1.650 1.650 0 0 0-.330 1.820V9a1.650 1.650 0 0 0 1.510 1H21a2 2 0 0 1 0 4h-.090a1.650 1.650 0 0 0-1.510 1z"/></svg>설정</button></nav>
 <dialog id="sheet"><div class="sheet-head"><button id="sheetClose">닫기</button><span id="sheetTitle"></span><button id="sheetDone">완료</button></div><div class="sheet-list" id="sheetList"></div></dialog>
 <script src="app.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
 </body>
 </html>
