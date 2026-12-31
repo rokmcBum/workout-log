@@ -216,7 +216,7 @@ function profileSheet(){
 const fstack=$('fstack');let fopen=false, fmoving=false, fdepth=0;
 const friendOpened=new Set();
 function openFriend(f,mode){
-  $('rankTabs').hidden=true;
+  $('rankTabs').hidden=true;fstack.classList.remove('ranking');
   friendView={...f,mode};friendShown=60;friendYear=new Date().getFullYear();friendOpened.clear();
   // 운동이 안 끝난 오늘은 펼친 채로 시작한다. 그 뒤로는 누른 대로 접고 편다
   if(!f.data.done?.[today()])friendOpened.add(today());
@@ -278,7 +278,7 @@ function openRank(){
   friendView={mode:'rank'};
   const v=$('friendView');v.hidden=false;$('friendViewTitle').textContent='순위';
   v.querySelector('.calhead').hidden=$('friendWeek').hidden=$('friendCols').hidden=true;
-  $('rankTabs').hidden=false;v.scrollTop=0;
+  $('rankTabs').hidden=false;v.scrollTop=0;fstack.classList.add('ranking');
   renderRank();goFriend(1);
   if(!people.length)loadFriends().then(all=>{people=all;if(friendView.mode==='rank'){renderRank();if(!$('rankView').hidden)renderRankDetail()}}).catch(()=>{});
 }
@@ -499,6 +499,48 @@ addEventListener('resize',()=>slideTo(fstack,fopen?1:0,true));
 setInterval(()=>{if(!document.hidden&&tabId==='friends')checkUnread()},20000);
 renderFriends();checkUnread();if(pending)tab('friends');
 if(cloud?.dirty)upload();
+
+// ── 순위 화면의 밀기: 왼쪽 끝에서는 뒤로(사파리처럼 손가락을 따라온다), 그 밖에서는 분류 바꾸기 ──
+function nextRankBrand(step){
+  const brands=BRANDS.filter(b=>UNIVERSAL[b]), next=brands[brands.indexOf(rankBrand)+step];
+  if(!next)return;
+  rankBrand=next;renderRank();$('friendView').scrollTop=0;
+  const tabs=$('rankTabs'), on=tabs.querySelector('.on');
+  tabs.scrollTo({left:on.offsetLeft-(tabs.clientWidth-on.offsetWidth)/2,behavior:'smooth'});
+  $('friendBody').animate?.([{transform:`translateX(${step*48}px)`,opacity:.2},{transform:'none',opacity:1}],{duration:220,easing:'ease-out'});
+}
+let pull=null;
+fstack.addEventListener('pointerdown',e=>{
+  pull=null;
+  if(!fstack.classList.contains('ranking')||!fopen||!e.isPrimary||e.button)return;
+  const edge=e.clientX-fstack.getBoundingClientRect().left<32;
+  if(!edge&&e.target.closest('#rankTabs,#rankSides'))return;
+  pull={x:e.clientX,y:e.clientY,t:e.timeStamp,edge,axis:null};
+});
+addEventListener('pointermove',e=>{
+  if(!pull)return;
+  const dx=e.clientX-pull.x, dy=e.clientY-pull.y;
+  if(!pull.axis){
+    if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
+    pull.axis=Math.abs(dx)>Math.abs(dy)*1.2?'x':'y';
+    if(pull.axis==='y'){pull=null;return}
+    if(pull.edge&&dx>0){pull.back=true;fmoving=true;fstack.style.scrollSnapType='none'}
+  }
+  if(pull.back){e.preventDefault();fstack.scrollLeft=fdepth*fstack.clientWidth-Math.max(0,dx)}
+});
+function endPull(e,cancelled){
+  const p=pull;pull=null;if(!p||p.axis!=='x')return;
+  const dx=e.clientX-p.x;
+  if(p.back){
+    const go=!cancelled&&(dx>fstack.clientWidth*.35||dx>40&&dx/(e.timeStamp-p.t)>.45);
+    if(!go){fmoving=true;slideTo(fstack,fdepth)}else if(fdepth===2)$('rankBack').click();else friendHome();
+    setTimeout(()=>fstack.style.scrollSnapType='',450);
+  }else if(!cancelled&&fdepth===1&&Math.abs(dx)>50)nextRankBrand(dx<0?1:-1);
+  // 밀고 난 손가락을 뗀 자리의 항목이 눌리지 않게 한 번 막는다
+  const stop=c=>{c.stopPropagation();c.preventDefault()};addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>removeEventListener('click',stop,true),50);
+}
+addEventListener('pointerup',e=>endPull(e));
+addEventListener('pointercancel',e=>endPull(e,true));
 
 // ── 안드로이드 뒤로 가기: 앱을 끄지 않고 한 단계씩 되돌아간다 ──
 function goBack(){
