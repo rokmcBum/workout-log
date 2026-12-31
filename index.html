@@ -297,6 +297,95 @@ h1 .split-name,.divider .split-name,.tag,.set .w,.day.live i,.friend .info small
 /* 창이 뜰 때 화면을 어둡게 하지 않는다. 상태바와의 경계가 생기지 않는다 */
 dialog::backdrop{background:transparent}
 dialog{box-shadow:0 -8px 60px rgba(0,0,0,.32),0 0 0 .5px var(--line),inset 0 0 0 1px var(--edge)}
+/* 유니버설 인증 표시. 종목 이름 바로 뒤에 작게 붙는다. 어두운 화면에서는 색을 뒤집는다 */
+.verified{display:inline-flex;align-items:center;justify-content:center;width:10px;height:10px;margin-left:4px;border-radius:50%;background:var(--text);color:var(--bg);vertical-align:.12em;pointer-events:none}
+.verified svg{width:8px;height:8px;stroke-width:4.200}
+.tail{white-space:nowrap}
+.pick{position:relative}
+.namebox{position:relative}
+.mirror{position:absolute;left:0;right:0;top:0;padding:6px 20px 6px 8px;letter-spacing:-.3px;font-size:16px;font-weight:600;line-height:1.3;color:transparent;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+.edit textarea.machine{letter-spacing:-.3px}
+.edit textarea.machine.uni{padding-right:20px}
+/* 배지는 자리를 차지하지 않아야 입력 칸과 줄바꿈이 똑같다 */
+.mirror .tail{white-space:inherit}
+.mirror .verified{position:absolute;margin-top:5.5px}
+.logo-icon{display:flex;align-items:center;color:var(--text)}
+.logo-icon svg{width:100%;height:100%;stroke-width:2.200}
+.row .logo-icon{width:18px}
+/* 전신 실루엣은 세로로 길어서 조금 더 크게 */
+.option .logo.logo-person,.item .logo.logo-person{height:32px;margin-block:-5px}
+.row .logo.logo-person{height:16px;margin-block:-2px}
+/* 정사각형에 가까운 로고는 높이를 키워 다른 로고만큼 넓게 (기록 탭은 그대로) */
+.option .logo.logo-nautilus,.item .logo.logo-nautilus{height:32px;margin-block:-5px}
+.option .logo.logo-arsenal,.item .logo.logo-arsenal{height:36px;margin-block:-7px}
+/* 맞는 종목이 많으면 다섯 줄 높이 안에서 넘겨 본다 */
+.tools.list{max-height:262px;overflow-y:auto;overscroll-behavior:contain}
+.tools.list button{flex:none}
+.tools.list button::after{content:none}
+/* 순위 */
+.rank-menu{display:flex;align-items:center;gap:14px;width:calc(100% - 32px);margin:6px 16px 0;padding:12px 18px 12px 14px;border-radius:24px;background:var(--fill);color:var(--text);text-align:left}
+.rank-menu .cup{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#ffb800;color:#fff;flex:none}
+.rank-menu>span:nth-child(2){flex:1;display:flex;flex-direction:column}
+.rank-menu small,.rank-item small,.rank-row small{display:block;font-size:13px;color:var(--sub);font-weight:500}
+.rank-menu em{font-style:normal;color:var(--sub);font-size:26px}
+#rankTabs{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 16px 12px;scrollbar-width:none;border-bottom:.5px solid var(--line)}
+#rankTabs button{flex:none;padding:9px 14px;border-radius:99px;background:var(--fill);color:var(--text);font-size:14px;font-weight:600}
+#rankTabs button.on{box-shadow:inset 0 0 0 2px var(--text)}
+#rankTabs .logo{height:16px;max-width:30px;width:auto}
+#rankTabs .logo-icon{width:20px}
+#rankTabs .logo.logo-person{height:24px;margin-block:-4px}
+#rankTabs .logo.logo-nautilus{height:21px;margin-block:-3px}
+#rankTabs .logo.logo-arsenal{height:24px;margin-block:-4px}
+.rank-item{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px 12px 20px;min-height:66px;color:var(--text);text-align:left;border-bottom:.5px solid var(--line)}
+.rank-item b{flex:1;min-width:0;font-size:17px}
+.rank-item .first{display:flex;flex-direction:column;align-items:flex-end;text-align:right;max-width:48%}
+.rank-item strong{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rank-item em{font-style:normal;color:var(--sub);font-size:22px}
+#rankTitle{display:block;white-space:normal;min-height:0;padding-bottom:2px;font-size:28px}
+#rankTitle .verified{width:16px;height:16px;margin-left:8px;vertical-align:4px}
+#rankTitle .verified svg{width:12px;height:12px}
+#rankSub{margin:0;padding:0 20px 12px;font-size:14px;font-weight:600;color:var(--sub)}
+#rankView header{border-bottom:.5px solid var(--line)}
+#rankSides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 16px 14px}
+#rankSides button{display:flex;align-items:center;justify-content:center;gap:7px;height:40px;padding:0;border-radius:99px;background:var(--fill);color:var(--text);font-weight:700;font-size:15px}
+#rankSides button.on{background:var(--fill);color:var(--text);box-shadow:inset 0 0 0 2px var(--text)}
+#rankSides .side-icon svg{width:21px;height:17px}
+/* 한쪽/양쪽: 브랜드 칸 오른쪽의 작은 버튼 */
+.brandrow{display:flex;gap:4px;align-items:stretch}
+.brandrow button.brand{flex:1;min-width:0}
+.edit .pick button.side{flex:none;width:34px;padding:0;display:grid;place-items:center;border-radius:10px;background:var(--fill);color:var(--sub)}
+.brandrow{position:relative}
+.side-tip{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;padding:3px 9px;border-radius:99px;background:var(--sheet);box-shadow:var(--shade),inset 0 0 0 .5px var(--line);color:var(--text);font-size:11px;font-weight:600;white-space:nowrap;pointer-events:none}
+.side-icon{display:inline-flex;flex:none}
+.side-icon svg{width:24px;height:20px;stroke-width:2.400}
+.brand .side-icon svg{width:19px;height:15px}
+.brand .side-icon{margin-left:2px}
+.rank-row{display:flex;align-items:center;gap:12px;padding:10px 22px;min-height:62px}
+.rank-row+.rank-row{border-top:.5px solid var(--line)}
+.rank-row.me-row{background:var(--fill)}
+.rank-row .who-name{flex:1;min-width:0;font-weight:600}
+.rank-row strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.medal{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:14px;flex:none}
+.medal.m1{background:#ffc629;color:#000}.medal.m2{background:#c9ced6;color:#000}.medal.m3{background:#d99a63;color:#000}
+/* 지난 기록의 원·투 아이콘 */
+.brandrow.fixed{align-self:stretch;align-items:center}
+.brandrow.fixed .brand{flex:1;min-width:0}
+.side-slot{flex:none;width:34px;display:flex;justify-content:center;color:var(--sub)}
+.side-slot .side-icon{margin:0}
+/* 순위 기록: 무게 × 개수 */
+.score{display:flex;align-items:baseline;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:17px}
+.score strong{color:var(--tint);font-weight:700;font-size:inherit}
+.score i{font-style:normal;color:var(--sub);font-size:.85em}
+.score span{font-weight:400}
+/* 원·투 아이콘 크기 */
+.side-slot .side-icon svg{width:16px;height:13px}
+.edit .side .side-icon svg{width:17px;height:14px}
+/* 수정 중인 날의 버튼과 다음 날짜 사이 여유 */
+.day-block .actions{padding-bottom:22px}
+/* 브랜드 이름이 글자 중간에서 잘리지 않게 원·투 칸을 좁힌다 */
+.edit .pick button.side{width:28px}
+.side-slot{width:28px}
+.edit .pick .brandrow button.brand{padding-left:4px;padding-right:2px}
 </style>
 </head>
 <body>
@@ -313,7 +402,8 @@ dialog{box-shadow:0 -8px 60px rgba(0,0,0,.32),0 0 0 .5px var(--line),inset 0 0 0
 </div></section>
 <section class="panel" id="friends"><div id="fstack">
   <div class="slide scroll" id="friendHome"></div>
-  <div class="slide scroll" id="friendView" hidden><header><div class="bar"><button class="round" id="friendBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="friendViewTitle"></h1><div class="calhead"><button class="year" id="friendYear"></button><div class="legend" id="friendLegend"></div></div><div class="week" id="friendWeek"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="cols" id="friendCols"><span>머신</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></header><div id="friendBody"></div></div>
+  <div class="slide scroll" id="friendView" hidden><header><div class="bar"><button class="round" id="friendBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="friendViewTitle"></h1><div class="calhead"><button class="year" id="friendYear"></button><div class="legend" id="friendLegend"></div></div><div id="rankTabs" hidden></div><div class="week" id="friendWeek"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="cols" id="friendCols"><span>머신</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></header><div id="friendBody"></div></div>
+  <div class="slide scroll" id="rankView" hidden><header><div class="bar"><button class="round" id="rankBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="rankTitle"></h1><p id="rankSub"></p><div id="rankSides" hidden></div></header><div id="rankBody"></div></div>
 </div></section>
 <section class="panel" id="set"><div id="stack">
   <div class="slide scroll" id="menu"><header><h1>설정</h1></header>
