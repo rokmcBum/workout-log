@@ -7,12 +7,22 @@ const label=s=>{const [y,m,d]=s.split('-').map(Number);return `${m}월 ${d}일 (
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
 
-let state={entries:[],splits:['푸쉬','풀','레그'],days:{},done:{},touched:null,catalog:null,colors:{}}, broken=false;
+let state={entries:[],splits:['푸쉬','풀','레그'],extras:[],arsenal:false,days:{},done:{},touched:null,catalog:null,colors:{}}, broken=false;
 try{const raw=localStorage.getItem(KEY);if(raw)state={...state,...JSON.parse(raw)}}catch(e){broken=true}
-const BRANDS=['Gym80','Hammer Strength','Life Fitness','Technogym','Cybex','Nautilus','Panatta','Matrix','Newtech','프리웨이트'];
+const BRANDS=['Gym80','Hammer Strength','Life Fitness','Technogym','Cybex','Nautilus','Panatta','Arsenal Strength','Matrix','Newtech','프리웨이트'];
 const MACHINES=['Chest Press','Shoulder Press','Lat Pulldown','Seated Row','Leg Press','Leg Extension','Leg Curl'];
 const freshCatalog=()=>Object.fromEntries(BRANDS.map(b=>[b,b==='프리웨이트'?['벤치프레스','스쿼트','데드리프트','바벨 로우','덤벨 컬']:[...MACHINES]]));
 state.catalog??=freshCatalog();
+// 새로 생긴 브랜드는 이미 쓰던 목록에도 한 번만 넣는다
+if(!state.arsenal){if(!Object.keys(state.catalog).some(b=>/arsenal|아스날|아스널/i.test(b)))state.catalog={...state.catalog,'Arsenal Strength':[...MACHINES]};state.arsenal=true}
+// 브랜드 이름으로 로고를 찾는다. 직접 적은 한글 이름도 알아본다
+const LOGOS=[[/gym ?80|짐 ?80/i,'gym80'],[/hammer|해머/i,'hammer'],[/techno ?gym|테크노/i,'technogym'],[/nautilus|노틸/i,'nautilus'],[/panatta|파나타/i,'panatta'],[/arsenal|아스날|아스널/i,'arsenal']];
+function brandContent(node,brand,fallback){
+  const logo=LOGOS.find(([re])=>re.test(brand??''));
+  node.replaceChildren();
+  if(logo){const i=el('img','logo logo-'+logo[1]);i.src=`logos/${logo[1]}.png`;i.alt='';node.append(i)}
+  node.append(el('span','',brand||fallback||''));return node;
+}
 const COLORS=['#ff9500','#34c759','#af52de','#ff2d55','#00b8c4',
   '#5856d6','#a2845e','#0088ff','#ff3b30','#ff6b35',
   '#e6a700','#8cbf26','#00a86b','#009688','#32ade6',
@@ -20,6 +30,16 @@ const COLORS=['#ff9500','#34c759','#af52de','#ff2d55','#00b8c4',
 const GRAY='#8a8a8e';
 // 지정하지 않은 분할은 순서대로 색을 준다
 const colorOf=name=>!name?GRAY:state.colors[name]??(state.splits.includes(name)?COLORS[state.splits.indexOf(name)%COLORS.length]:GRAY);
+const allSplits=()=>[...state.splits,...state.extras];
+const luminance=hex=>[1,3,5].reduce((s,i,k)=>s+parseInt(hex.slice(i,i+2),16)/255*[.299,.587,.114][k],0);
+// 분할색을 입힌다. 밝은 색 위의 글자는 검정으로, 배경에 묻히는 색의 글자는 기본 글자색으로
+function paint(node,color){
+  if(!color){for(const p of ['--split','--ink','--split-text'])node.style.removeProperty(p);return}
+  const l=luminance(color), dark=document.documentElement.dataset.theme==='dark';
+  node.style.setProperty('--split',color);
+  node.style.setProperty('--ink',l>.62?'#000':'#fff');
+  node.style.setProperty('--split-text',(dark?l<.12:l>.9)?'var(--text)':color);
+}
 // 순서를 바꿔도 색이 바뀌지 않게 분할마다 색을 고정한다
 state.colors={...Object.fromEntries(state.splits.map(n=>[n,colorOf(n)])),...state.colors};
 // 마지막으로 운동한 날의 다음 분할. 쉰 날은 건너뛰므로 순서가 자연스럽게 밀린다
@@ -36,10 +56,12 @@ function splitLabel(button_,date){button_.textContent=splitOf(date)||'분할'}
 function pickSplit(date){
   const now=splitOf(date);
   $('sheetTitle').textContent='분할';$('sheetClose').textContent='닫기';$('sheetDone').hidden=true;
-  $('sheetList').replaceChildren(...[...new Set([...state.splits,now].filter(Boolean)),''].map(n=>{
-    const b=button('option split-option',null,()=>{$('sheet').close();setSplit(date,n)}), dot=el('i');
+  const option=n=>{const b=button('option split-option',null,()=>{$('sheet').close();setSplit(date,n)}), dot=el('i');
     dot.style.setProperty('--c',n?colorOf(n):'transparent');
-    b.append(dot,el('span','',n||'분할 없음'));if(n===now)b.append(el('b','','✓'));return b}));
+    b.append(dot,el('span','',n||'분할 없음'));if(n===now)b.append(el('b','','✓'));return b};
+  const stray=now&&!allSplits().includes(now)?[now]:[];
+  $('sheetList').replaceChildren(...[...state.splits,...stray].map(option),
+    ...(state.extras.length?[el('p','group','특수 루틴'),...state.extras.map(option)]:[]),option(''));
   $('sheet').showModal();$('sheet').scrollTop=0;
 }
 // 브랜드/머신이 따로 없는 이전 기록은 이름에서 나눈다
@@ -53,7 +75,7 @@ function parts(e){
 function choose(title,options,current,onPick,onAdd,onRemove){
   $('sheetTitle').textContent=title;$('sheetClose').textContent='취소';$('sheetDone').hidden=true;
   const pick=v=>{$('sheet').close();onPick(v)};
-  const list=options.map(o=>{const b=button('option',null,()=>pick(o));b.append(el('span','',o));if(o===current)b.append(el('b','','✓'));return b});
+  const list=options.map(o=>{const b=button('option',null,()=>pick(o));const name=el('span','brandline');title==='브랜드'?brandContent(name,o):name.append(o);b.append(name);if(o===current)b.append(el('b','','✓'));return b});
   const foot=el('div','sheet-foot');
   if(onAdd)foot.append(button('','＋ 직접 추가',()=>{
     const line=el('div','item'), input=el('input');input.placeholder=title+' 이름';input.enterKeyHint='done';
@@ -79,7 +101,8 @@ function current(){
   const t=state.touched;
   return t&&!state.done[t.date]&&Date.now()-t.at<4*3600e3?t.date:today();
 }
-const entriesOf=date=>state.entries.filter(e=>e.date===date).sort((a,b)=>a.id-b.id);
+const orderOf=e=>e.o??e.id;
+const entriesOf=date=>state.entries.filter(e=>e.date===date).sort((a,b)=>orderOf(a)-orderOf(b));
 const editable=date=>date===editing||(date===current()&&!state.done[date]);
 const previous=(name,date,id)=>name&&state.entries.filter(e=>e.name.trim()===name&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
 const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
@@ -87,7 +110,8 @@ const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
 // 읽기만 하는 한 줄. 내 지난 기록과 친구 기록이 같이 쓴다
 function staticRow(e){
   const row=el('div','row'), [brand,machine]=parts(e), names=el('div','pick');
-  if(brand)names.append(el('span','brand',brand));
+  if(brand)names.append(brandContent(el('span','brand'),brand));
+  row.dataset.id=e.id;
   names.append(el('span','machine',machine||(brand?'머신 선택':'이름 없는 운동')));row.append(names);
   for(let i=0;i<5;i++){const box=el('div','set');box.append(el('span','w',e.sets?.[i]?.w??''),el('span','r',e.sets?.[i]?.r??''));row.append(box)}
   return row;
@@ -122,8 +146,8 @@ function editRow(date,entry){
   const input=el('textarea','machine');input.rows=1;input.placeholder='머신 이름';input.setAttribute('aria-label','머신 이름');input.enterKeyHint='next';
   input.value=machine;
   const fullName=()=>[brand,machine].filter(Boolean).join(' ');
-  function drawName(){brandBtn.textContent=brand||'브랜드 선택';brandBtn.classList.toggle('empty',!brand);input.value=machine;fit(input)}
-  brandBtn.textContent=brand||'브랜드 선택';brandBtn.classList.toggle('empty',!brand);box0.append(brandBtn,input);row.append(box0);
+  function drawName(){brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);input.value=machine;fit(input)}
+  brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);box0.append(brandBtn,input);row.append(box0);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();cells[0].w.focus()}});
   input.addEventListener('focus',()=>setTimeout(()=>document.activeElement===input&&row.scrollIntoView({block:'center',behavior:'smooth'}),300));
   // 다 적고 나면 새 이름을 그 브랜드 목록에 기억해 둔다
@@ -138,6 +162,7 @@ function editRow(date,entry){
     box.append(w,r);row.append(box);cells.push({w,r});
   }
   const tools=el('div','tools');row.append(tools);
+  if(id!==null)row.dataset.id=id;
   row.isEmpty=()=>!fullName()&&!cells.some(c=>c.w.value||c.r.value);
   function save(){
     const data={name:fullName(),brand,machine,sets:cells.map(c=>({w:c.w.value,r:c.r.value}))};
@@ -146,7 +171,7 @@ function editRow(date,entry){
       if(row.isEmpty())return;
       const made={id:Math.max(Date.now(),...state.entries.map(e=>e.id+1)),date,...data};
       const days=date===current()&&state.days[date]===undefined&&nextSplit(date)?{...state.days,[date]:nextSplit(date)}:state.days;
-      if(persist({entries:[...state.entries,made],touched,days}))id=made.id;
+      if(persist({entries:[...state.entries,made],touched,days}))row.dataset.id=id=made.id;
     }else persist({entries:state.entries.map(e=>e.id===id?{...e,...data}:e),touched});
     sync();
   }
@@ -183,40 +208,86 @@ function editRow(date,entry){
 // 운동 종료 버튼은 기록이 하나라도 있어야 누를 수 있다
 function sync(){document.querySelectorAll('.finish').forEach(b=>b.disabled=!entriesOf(b.dataset.date).length)}
 
+// 펼쳐 둔 날짜. 운동 중인 날이 아니면 접혀 있는 게 기본이다
+const opened=new Set();
+// 날짜를 꾹 누르지 않고 톡 누르면 접고 편다. 꾹 누르면 종목 순서를 바꾼다
+function sortable(row){
+  let timer=null, active=false, x=0, y=0;
+  const cancel=()=>{clearTimeout(timer);timer=null};
+  row.addEventListener('touchstart',e=>{
+    if(e.touches.length>1||document.activeElement===e.target&&e.target.matches('input,textarea'))return;
+    ({clientX:x,clientY:y}=e.touches[0]);cancel();
+    timer=setTimeout(()=>{if(!row.dataset.id)return;active=true;document.activeElement?.blur?.();row.classList.add('lifted');navigator.vibrate?.(10)},420);
+  },{passive:true});
+  row.addEventListener('touchmove',e=>{
+    const t=e.touches[0];
+    if(!active){if(Math.abs(t.clientX-x)>8||Math.abs(t.clientY-y)>8)cancel();return}
+    e.preventDefault();
+    const middle=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2};
+    let prev=row.previousElementSibling,next=row.nextElementSibling;
+    while(prev&&t.clientY<middle(prev)){row.after(prev);prev=row.previousElementSibling}
+    while(next&&t.clientY>middle(next)){row.before(next);next=row.nextElementSibling}
+  },{passive:false});
+  const end=e=>{cancel();if(!active)return;active=false;e.preventDefault();row.classList.remove('lifted');
+    const order=new Map([...row.parentNode.children].filter(r=>r.dataset.id).map((r,i)=>[+r.dataset.id,i+1]));
+    persist({entries:state.entries.map(v=>order.has(v.id)?{...v,o:order.get(v.id)}:v)});
+    // 손을 뗀 자리의 버튼이 눌리지 않게 한 번 막는다
+    const stop=c=>{c.stopPropagation();c.preventDefault()};row.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>row.removeEventListener('click',stop,true),350)};
+  row.addEventListener('touchend',end);row.addEventListener('touchcancel',end);
+  row.addEventListener('contextmenu',e=>e.preventDefault());
+  return row;
+}
+// 펼친 내용이 아래에 가려지면 보이는 만큼 끌어올린다
+function reveal(sec){
+  const box=sec.closest('.scroll'), head=box.querySelector('header').offsetHeight, r=sec.getBoundingClientRect();
+  const hidden=r.bottom-(innerHeight-100);
+  if(hidden>0)box.scrollTop+=Math.min(hidden,r.top-head);
+}
+const dayLabel=date=>(date.slice(0,4)===today().slice(0,4)?'':date.slice(0,4)+'년 ')+label(date);
+// 접을 수 있는 날짜 머리글. 내 기록과 친구 기록이 같이 쓴다
+function foldHead(sec,info,count,open,toggle){
+  const head=button('fold',null,toggle);head.append(info);
+  if(!open)head.append(el('em','',count?`${count}종목`:'기록 없음'));
+  head.append(el('s',open?'open':''));head.setAttribute('aria-expanded',open);
+  sec.classList.toggle('closed',!open);return head;
+}
 function dayBlock(date){
   const sec=el('div','day-block'), divider=el('div','divider'), rows=el('div'), items=entriesOf(date);
   sec.id='d'+date;
-  const year=date.slice(0,4)===today().slice(0,4)?'':date.slice(0,4)+'년 ';
-  const info=el('span'), canEdit=editable(date), pick=button('split-name',null,()=>pickSplit(date));
+  const info=el('span'), canEdit=editable(date), open=canEdit||opened.has(date), pick=button('split-name',null,()=>pickSplit(date));
   pick.setAttribute('aria-label',label(date)+' 분할 선택');
   sec.refresh=()=>{
     const split=splitOf(date);
-    split?sec.style.setProperty('--split',colorOf(split)):sec.style.removeProperty('--split');
-    info.replaceChildren(year+label(date));
+    paint(sec,split?colorOf(split):null);
+    info.replaceChildren(dayLabel(date));
     if(canEdit){splitLabel(pick,date);info.append(pick)}
-    else if(split){const tag=el('span','tag',split);tag.style.setProperty('--split',colorOf(split));info.append(' · ',tag)}
-    if(state.done[date])info.append(' · 운동 완료');
+    else if(split){const tag=el('span','tag',split);paint(tag,colorOf(split));info.append(' · ',tag)}
+    if(state.done[date]&&!canEdit)info.append(' · 완료');
   };
-  sec.refresh();divider.append(info);sec.append(divider,rows);
-  if(editable(date)){
-    rows.append(...items.map(e=>editRow(date,e)));
-    if(!items.length)rows.append(editRow(date));
+  sec.refresh();sec.append(divider,rows);
+  if(canEdit){
+    divider.append(info);
+    rows.append(...items.map(e=>sortable(editRow(date,e))));
+    if(!items.length)rows.append(sortable(editRow(date)));
     const actions=el('div','actions'), isCurrent=date===current();
     const add=button('add round',null,()=>{
       const last=rows.lastElementChild;
-      const row=last?.isEmpty?.()?last:editRow(date);if(row!==last)rows.append(row);
+      const row=last?.isEmpty?.()?last:sortable(editRow(date));if(row!==last)rows.append(row);
       row.querySelector('.brand').click()});
     add.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';add.setAttribute('aria-label','운동 추가');
     const finish=button('finish round',null,()=>{
       document.activeElement.blur();
-      if(persist({done:{...state.done,[date]:true}})){editing=null;renderDays();toBottomOr(date)}});
+      if(persist({done:{...state.done,[date]:true}})){editing=null;opened.clear();renderDays();toBottom()}});
     finish.innerHTML='<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';finish.setAttribute('aria-label',isCurrent?'운동 종료':'수정 완료');
     add.onpointerdown=finish.onpointerdown=e=>e.preventDefault();
     finish.dataset.date=date;finish.disabled=!items.length;
     actions.append(add,finish);sec.append(actions);
   }else{
-    rows.append(...items.map(lockedRow));
-    divider.append(button('','수정',()=>{if(unlock(date))toBottomOr(date)}));
+    divider.append(foldHead(sec,info,items.length,open,()=>{
+      opened.has(date)?opened.delete(date):opened.add(date);
+      const next=dayBlock(date);sec.replaceWith(next);reveal(next);updateTitle()}));
+    if(open){rows.append(...items.map(e=>sortable(lockedRow(e))));
+      divider.append(button('edit-day','수정',()=>{if(unlock(date))toBottomOr(date)}))}
   }
   return sec;
 }
@@ -248,7 +319,7 @@ function updateTitle(forced){
   $('title').textContent=label(titleDate);
   const now=splitOf(titleDate);
   splitLabel($('split'),titleDate);
-  $('split').style.setProperty('--split',now?colorOf(now):'var(--tint)');
+  paint($('split'),now?colorOf(now):null);
 }
 $('split').onclick=()=>pickSplit(titleDate);
 $('logScroll').addEventListener('scroll',()=>updateTitle(),{passive:true});
@@ -256,7 +327,7 @@ $('older').onclick=()=>{const s=$('logScroll'), h=s.scrollHeight;shown+=60;rende
 
 function openDate(date){
   if(!entriesOf(date).length&&date!==current())editing=date;
-  tab('log');toBottomOr(date);
+  opened.add(date);tab('log');toBottomOr(date);
 }
 function showDay(date){
   $('sheetTitle').textContent=label(date)+(state.days[date]?' · '+state.days[date]:'');
@@ -266,24 +337,30 @@ function showDay(date){
     button('option add-new',items.length?'기록 탭에서 보기':'이 날짜에 기록하기',()=>{$('sheet').close();openDate(date)}));
   $('sheet').showModal();$('sheet').scrollTop=0;
 }
+// 분할색 안내. 년도 옆에 붙어 화면을 따라다닌다
+function legendNodes(names,color){return names.map(n=>{const s=el('span','',n);paint(s,color(n));return s})}
+// 열두 달. 내 캘린더와 친구 캘린더가 같이 쓴다
+function monthBlocks(year,has,color,live,onDay){
+  return Array.from({length:12},(_,m)=>{
+    const block=el('div','month-block'), grid=el('div','grid'), title=el('h3','',`${m+1}월`);
+    let count=0;
+    for(let i=0;i<new Date(year,m,1).getDay();i++)grid.append(el('span'));
+    for(let d=1;d<=new Date(year,m+1,0).getDate();d++){
+      const s=iso(new Date(year,m,d)), on=has.has(s);
+      const b=button('day'+(on?' has':'')+(on&&live(s)?' live':'')+(s===today()?' today':''),null,()=>onDay(s));
+      b.append(el('i','',d));b.dataset.date=s;b.disabled=s>today();
+      if(on){count++;paint(b,color(s))}
+      grid.append(b);
+    }
+    if(count)title.append(el('small','',`${count}일 출석`));
+    block.dataset.month=m;block.append(title,grid);return block;
+  });
+}
 function renderCal(){
   $('calTitle').textContent=`${calYear}년`;
-  const has=new Set(state.entries.map(e=>e.date)), blocks=[];
-  for(let k=0;k<12;k++){
-    const start=new Date(calYear,k,1), y=start.getFullYear(), m=start.getMonth();
-    const block=el('div','month-block'), grid=el('div','grid');
-    for(let i=0;i<start.getDay();i++)grid.append(el('span'));
-    for(let d=1;d<=new Date(y,m+1,0).getDate();d++){
-      const s=iso(new Date(y,m,d)), live=s===current()&&!state.done[s];
-      const b=button('day'+(has.has(s)?' has':'')+(has.has(s)&&live?' live':'')+(s===today()?' today':''),null,()=>showDay(s));
-      b.append(el('i','',d));b.dataset.date=s;b.disabled=s>today();
-      if(has.has(s))b.style.setProperty('--split',colorOf(state.days[s]));
-      b.setAttribute('aria-label',label(s)+(has.has(s)?' 운동 '+(state.days[s]??''):''));grid.append(b);
-    }
-    block.dataset.month=m;block.append(el('h3','',`${m+1}월`),grid);blocks.push(block);
-  }
-  $('months').replaceChildren(...blocks);
-  $('legend').replaceChildren(...state.splits.map(n=>{const s=el('span','',n);s.style.setProperty('--split',colorOf(n));return s}));
+  const has=new Set(state.entries.map(e=>e.date));
+  $('months').replaceChildren(...monthBlocks(calYear,has,s=>colorOf(state.days[s]),s=>s===current()&&!state.done[s],showDay));
+  $('legend').replaceChildren(...legendNodes(allSplits(),colorOf));
 }
 // 올해는 이번 달, 다른 해는 1월부터 보여준다
 function showCal(){
@@ -291,45 +368,50 @@ function showCal(){
   const s=$('calScroll'), now=new Date();s.scrollTop=0;
   if(calYear===now.getFullYear()&&now.getMonth())s.scrollTop=$('months').children[now.getMonth()].getBoundingClientRect().top-s.querySelector('header').offsetHeight;
 }
-function pickYear(){
-  const this_=new Date().getFullYear(), used=state.entries.map(e=>+e.date.slice(0,4));
-  const from=Math.min(this_-5,calYear,...used), to=Math.max(this_+5,calYear,...used);
+function chooseYear(year,dates,onPick){
+  const this_=new Date().getFullYear(), used=dates.map(d=>+d.slice(0,4));
+  const from=Math.min(this_-5,year,...used), to=Math.max(this_+5,year,...used);
   const years=Array.from({length:to-from+1},(_,i)=>`${from+i}년`);
-  choose('년도',years,`${calYear}년`,v=>{calYear=parseInt(v);showCal()});
+  choose('년도',years,`${year}년`,v=>onPick(parseInt(v)));
 }
-$('calTitle').onclick=pickYear;
+$('calTitle').onclick=()=>chooseYear(calYear,state.entries.map(e=>e.date),v=>{calYear=v;showCal()});
 // 끄는 줄은 그대로 두고 다른 줄을 옮겨야 터치가 끊기지 않는다
 function dragToSort(handle,box){
   let on=false;
   handle.onpointerdown=e=>{e.preventDefault();on=true;box.classList.add('moving');try{handle.setPointerCapture(e.pointerId)}catch(err){}};
   handle.onpointermove=e=>{if(!on)return;
     const middle=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2};
+    const stays=n=>n&&!n.classList.contains('last');
     let prev=box.previousElementSibling,next=box.nextElementSibling;
-    while(prev&&e.clientY<middle(prev)){box.after(prev);prev=box.previousElementSibling}
-    while(next?.dataset.name&&e.clientY>middle(next)){box.before(next);next=box.nextElementSibling}};
+    while(prev&&!prev.matches('p')&&e.clientY<middle(prev)){box.after(prev);prev=box.previousElementSibling}
+    while(stays(next)&&e.clientY>middle(next)){box.before(next);next=box.nextElementSibling}};
   handle.onpointerup=handle.onpointercancel=()=>{if(!on)return;on=false;
-    persist({splits:[...$('splits').children].map(c=>c.dataset.name).filter(Boolean)});renderSplits()};
+    // 경계 위는 순서대로 도는 분할, 아래는 특수 루틴
+    const nodes=[...$('splits').children], cut=nodes.findIndex(c=>c.classList.contains('border'));
+    const names=list=>list.map(c=>c.dataset.name).filter(Boolean);
+    persist({splits:names(nodes.slice(0,cut)),extras:names(nodes.slice(cut))});renderSplits()};
+}
+function splitRow(n){
+  const box=el('div','item'), input=el('input');
+  input.value=n;input.setAttribute('aria-label','분할 이름');
+  input.onchange=()=>{const v=input.value.trim();
+    if(!v||allSplits().includes(v)){input.value=n;return}
+    const rename=list=>list.map(x=>x===n?v:x);
+    persist({colors:{...state.colors,[v]:colorOf(n)},splits:rename(state.splits),extras:rename(state.extras),days:Object.fromEntries(Object.entries(state.days).map(([k,x])=>[k,x===n?v:x]))});renderSplits()};
+  const dot=button('dot',null,()=>pickColor(n));
+  dot.style.setProperty('--c',colorOf(n));dot.setAttribute('aria-label',n+' 색 바꾸기');
+  const handle=el('span','handle','≡');handle.setAttribute('aria-label',n+' 순서 바꾸기');
+  box.append(dot,input,handle,button('del','삭제',()=>{if(confirm(`'${n}' 분할을 삭제할까요?`)){const drop=list=>list.filter(x=>x!==n);persist({colors:{...state.colors,[n]:colorOf(n)},splits:drop(state.splits),extras:drop(state.extras)});renderSplits()}}));
+  box.dataset.name=n;dragToSort(handle,box);return box;
+}
+function splitAdder(key,placeholder){
+  return addRow(placeholder,v=>{if(!allSplits().includes(v)&&persist({[key]:[...state[key],v],colors:{...state.colors,[v]:COLORS.find(c=>!allSplits().some(n=>colorOf(n)===c))??COLORS[0]}}))renderSplits()});
 }
 function renderSplits(){
-  const rows=state.splits.map((n,i)=>{
-    const box=el('div','item'), input=el('input');
-    input.value=n;input.setAttribute('aria-label','분할 이름');
-    input.onchange=()=>{const v=input.value.trim();
-      if(!v||state.splits.includes(v)){input.value=n;return}
-      persist({colors:{...state.colors,[v]:colorOf(n)},splits:state.splits.map((x,j)=>j===i?v:x),days:Object.fromEntries(Object.entries(state.days).map(([k,x])=>[k,x===n?v:x]))});renderSplits()};
-    box.append(input,button('del','삭제',()=>{if(confirm(`'${n}' 분할을 삭제할까요?`)){persist({colors:{...state.colors,[n]:colorOf(n)},splits:state.splits.filter((_,j)=>j!==i)});renderSplits()}}));
-    const dot=button('dot',null,()=>pickColor(n));
-    dot.style.setProperty('--c',colorOf(n));dot.setAttribute('aria-label',n+' 색 바꾸기');
-    box.prepend(dot);box.dataset.name=n;
-    const handle=el('span','handle','≡');handle.setAttribute('aria-label',n+' 순서 바꾸기');
-    input.after(handle);dragToSort(handle,box);
-    return box});
-  const add=el('div','item'), input=el('input');
-  input.placeholder='새 분할 (예: 어깨)';
-  const go=()=>{const v=input.value.trim();if(v&&!state.splits.includes(v)&&persist({splits:[...state.splits,v],colors:{...state.colors,[v]:COLORS.find(c=>!state.splits.some(n=>colorOf(n)===c))??COLORS[0]}}))renderSplits()};
-  input.onkeydown=e=>{if(e.key==='Enter')go()};
-  add.append(input,button('','추가',go));
-  $('splits').replaceChildren(...rows,add);
+  const border=el('div','border'), last=splitAdder('extras','새 특수 루틴 (예: 팔, 유산소)');
+  border.append(splitAdder('splits','새 순환 분할 (예: 어깨)'),el('p','group','특수 루틴 · 자동 순서에 들어가지 않음'));
+  last.classList.add('last');
+  $('splits').replaceChildren(el('p','group','순환 분할 · 위에서부터 반복'),...state.splits.map(splitRow),border,...state.extras.map(splitRow),last);
 }
 const TABS=['log','cal','friends','set'];
 // 색상 막대와 밝기 막대로 직접 고른다
@@ -345,17 +427,17 @@ function hexToHsl(hex){
 function pickColor(name){
   $('sheetTitle').textContent=name+' 색';$('sheetClose').textContent='취소';$('sheetDone').hidden=false;
   let [hue,sat,light]=hexToHsl(colorOf(name)), color=colorOf(name);
-  sat=Math.max(sat,75);
+  sat=100;
   const preview=el('div','preview');
   const slider=(text,min,max,value)=>{const box=el('label','slider',text), input=el('input');input.type='range';input.min=min;input.max=max;input.value=value;box.append(input);return [box,input]};
-  const [hueBox,h]=slider('색상',0,359,hue), [lightBox,l]=slider('밝기',25,75,light);
-  const paint=()=>{
+  const [hueBox,h]=slider('색상',0,359,hue), [lightBox,l]=slider('밝기',0,100,light);
+  const show=()=>{
     preview.style.setProperty('--c',color);
-    h.style.setProperty('--track',`linear-gradient(90deg,${[0,60,120,180,240,300,360].map(x=>hslToHex(x%360,sat,+l.value)).join()})`);
-    l.style.setProperty('--track',`linear-gradient(90deg,${[25,50,75].map(x=>hslToHex(+h.value,sat,x)).join()})`);
+    h.style.setProperty('--track',`linear-gradient(90deg,${[0,60,120,180,240,300,360].map(x=>hslToHex(x%360,sat,50)).join()})`);
+    l.style.setProperty('--track',`linear-gradient(90deg,${[0,50,100].map(x=>hslToHex(+h.value,sat,x)).join()})`);
   };
-  h.oninput=l.oninput=()=>{color=hslToHex(+h.value,sat,+l.value);paint()};
-  paint();
+  h.oninput=l.oninput=()=>{color=hslToHex(+h.value,sat,+l.value);show()};
+  show();
   $('sheetDone').onclick=()=>{persist({colors:{...state.colors,[name]:color}});$('sheet').close();renderSplits();renderDays();renderCal()};
   $('sheetList').replaceChildren(preview,hueBox,lightBox);$('sheet').showModal();$('sheet').scrollTop=0;
 }
@@ -393,9 +475,9 @@ function applyTheme(){
   $('dark').setAttribute('aria-checked',dark);
   document.querySelector('meta[name=theme-color]').content=dark?'#000000':'#ffffff';
 }
-$('dark').onclick=()=>{const ok=persist({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});applyTheme();
+$('dark').onclick=()=>{const ok=persist({theme:document.documentElement.dataset.theme==='dark'?'light':'dark'});applyTheme();renderDays();renderCal();
   if(ok&&navigator.standalone)say('맨 위 상태바는 앱을 완전히 종료하고 다시 열면 바뀝니다.')};
-systemDark.addEventListener('change',applyTheme);
+systemDark.addEventListener('change',()=>{applyTheme();renderDays();renderCal()});
 function listRow(text,open,remove){
   const box=el('div','item'), name=button('',text,open??(()=>{}));
   name.style.cssText='flex:1;text-align:left;color:var(--text)';
@@ -408,9 +490,10 @@ function addRow(placeholder,add){
   box.append(input,button('','추가',go));return box;
 }
 function renderCatalog(){
-  const rows=Object.keys(state.catalog).map(brand=>listRow(brand+'  ›',()=>{pageBrand=brand;showPage('machinePage','from-right')},()=>{
+  const rows=Object.keys(state.catalog).map(brand=>{const row=listRow('',()=>{pageBrand=brand;showPage('machinePage')},()=>{
     if(!confirm(`'${brand}' 브랜드를 목록에서 지울까요? 지난 기록은 남습니다.`))return;
-    const next={...state.catalog};delete next[brand];persist({catalog:next});renderCatalog()}));
+    const next={...state.catalog};delete next[brand];persist({catalog:next});renderCatalog()});
+    const name=row.firstElementChild;brandContent(name,brand);name.classList.add('brandline');name.append(el('span','chevron','›'));return row});
   rows.push(addRow('새 브랜드',v=>{if(!state.catalog[v]){persist({catalog:{...state.catalog,[v]:[]}});renderCatalog()}}));
   $('catalog').replaceChildren(...rows);
 }
@@ -477,7 +560,7 @@ $('file').onchange=async e=>{
     if(!Array.isArray(list)||!list.every(x=>x.id&&typeof x.name==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&Array.isArray(x.sets)))throw 0;
     if(!confirm(`백업의 기록 ${list.length}개로 바꿀까요? 지금 기록 ${state.entries.length}개는 사라집니다.`))return;
     broken=false;
-    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
+    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,extras:Array.isArray(data.extras)?data.extras:[],days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
   }catch(err){alert('이 앱의 백업 파일이 아닙니다.')}
 };
 // 탭 바는 키보드가 실제로 올라와 있을 때만 숨긴다. 그래야 숨은 채로 남지 않는다
@@ -485,7 +568,7 @@ const view=window.visualViewport;let full=view?view.height:innerHeight;
 function keyboard(){
   if(!view)return;
   full=Math.max(full,view.height);
-  const typing=!!document.activeElement?.matches('input:not([type=range]),textarea')&&full-view.height>150;
+  const typing=!!document.activeElement?.matches('input:not([type=range]),textarea,[contenteditable]')&&full-view.height>150;
   document.body.classList.toggle('typing',typing);
   if(!typing)scrollTo(0,0);
 }

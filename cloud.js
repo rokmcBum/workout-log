@@ -40,8 +40,8 @@ async function upload(){
   if(!cloudOn()||!cloud?.code||!cloud.dirty||uploading||!navigator.onLine)return;
   uploading=true;const at=rev;
   try{
-    const {entries,splits,days,done,colors}=state;
-    await api('POST','logs?on_conflict=user_id',{user_id:cloud.session.uid,data:{entries,splits,days,done,colors},
+    const {entries,splits,extras,days,done,colors}=state;
+    await api('POST','logs?on_conflict=user_id',{user_id:cloud.session.uid,data:{entries,splits,extras,days,done,colors},
       last_date:entries.map(e=>e.date).sort().pop()??null,updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=minimal');
     if(cloud&&at===rev){cloud.dirty=false;saveCloud()}
   }catch(e){}
@@ -150,11 +150,11 @@ function drawList(list){
     text.append(el('b','',f.nickname));
     if(plan){const s=el('small','',plan.text);if(plan.color)s.style.setProperty('--split',plan.color);text.append(s)}
     info.append(avatar(f),text);
-    const acts=el('div','acts');
+    const acts=el('div','acts'), mail=el('div','acts solo');
     acts.append(iconButton('act','log',f.nickname+' 기록',()=>openFriend(f,'log')),
-      iconButton('act','cal',f.nickname+' 캘린더',()=>openFriend(f,'cal')),
-      iconButton('act'+(unread.has(f.id)?' new':''),'msg',f.nickname+' 메시지',()=>chat(f)));
-    line.append(info,acts);line.dataset.fav=favs.has(f.id)?'1':'';
+      iconButton('act','cal',f.nickname+' 캘린더',()=>openFriend(f,'cal')));
+    mail.append(iconButton('act'+(unread.has(f.id)?' new':''),'msg',f.nickname+' 메시지',()=>chat(f)));
+    line.append(info,acts,mail);line.dataset.fav=favs.has(f.id)?'1':'';
     return line});
   const starred=friends.filter(x=>x.dataset.fav), others=friends.filter(x=>!x.dataset.fav);
   const sent=of('sent').map(f=>request(f,'수락 기다리는 중',button('del','취소',async()=>{await unlink(f.id);people=[];renderFriends()})));
@@ -211,14 +211,15 @@ function profileSheet(){
 
 // ── 친구의 기록과 캘린더: 옆 화면으로 밀려 들어온다 ──
 const fstack=$('fstack');let fopen=false, fmoving=false;
+const friendOpened=new Set();
 function openFriend(f,mode){
-  friendView={...f,mode};friendShown=30;friendYear=new Date().getFullYear();
-  $('friendView').hidden=false;$('friendViewTitle').textContent=f.nickname;
-  $('friendView').querySelector('.week')?.remove();
-  if(mode==='cal'){const w=el('div','week');w.append(...[...'일월화수목금토'].map(t=>el('span','',t)));$('friendView').querySelector('header').append(w)}$('friendView').scrollTop=0;
-  fopen=true;fmoving=true;renderFriendView();slideTo(fstack,1);
+  friendView={...f,mode};friendShown=60;friendYear=new Date().getFullYear();friendOpened.clear();
+  const v=$('friendView');v.hidden=false;$('friendViewTitle').textContent=f.nickname;
+  v.querySelector('.calhead').hidden=$('friendWeek').hidden=mode!=='cal';
+  $('friendCols').hidden=mode!=='log';v.scrollTop=0;
+  fopen=true;fmoving=true;slideTo(fstack,1);renderFriendView(true);
 }
-function friendHome(){if(!fopen)return;fmoving=false;slideTo(fstack,0)}
+function friendHome(){closeChat();if(!fopen)return;fmoving=false;slideTo(fstack,0)}
 fstack.addEventListener('scroll',()=>{
   const at=fstack.scrollLeft/fstack.clientWidth;
   if(at>.99)fmoving=false;
@@ -229,90 +230,135 @@ $('friendBack').onclick=friendHome;
 
 // 남이 올린 내용이므로 모양이 맞는 줄만 그린다
 const theirEntries=d=>(Array.isArray(d.entries)?d.entries:[]).filter(e=>e&&typeof e.name==='string'&&isDate(e.date));
-const theirColor=(d,name)=>{const c=d.colors?.[name];return typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:GRAY};
-function theirDay(d,entries,date){
-  const sec=el('div','day-block'), divider=el('div','divider'), info=el('span'), rows=el('div'), split=d.days?.[date];
-  info.append((date.slice(0,4)===today().slice(0,4)?'':date.slice(0,4)+'년 ')+label(date));
-  if(typeof split==='string'&&split){const tag=el('span','tag',split), color=theirColor(d,split);
-    tag.style.setProperty('--split',color);sec.style.setProperty('--split',color);info.append(' · ',tag)}
-  rows.append(...entries.filter(e=>e.date===date).sort((a,b)=>a.id-b.id).map(staticRow));
-  divider.append(info);sec.append(divider,rows);return sec;
-}
+// 친구가 색을 따로 정하지 않은 분할은 내 화면과 같은 규칙으로 순서대로 색을 준다
+const theirColor=(d,name)=>{const c=d.colors?.[name], i=Array.isArray(d.splits)?d.splits.indexOf(name):-1;
+  return typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c)?c:i>=0?COLORS[i%COLORS.length]:GRAY};
+const theirSplit=(d,date)=>typeof d.days?.[date]==='string'?d.days[date]:'';
 const columns=()=>{const c=el('div','cols');c.append(...['머신',1,2,3,4,5].map(t=>el('span','',t)));return c};
-function renderFriendView(){
-  const f=friendView, d=f.data, entries=theirEntries(d), body=$('friendBody');
-  if(f.mode==='log'){
-    const dates=[...new Set(entries.map(e=>e.date))].sort().reverse();
-    if(!dates.length){body.replaceChildren(el('p','note','아직 기록이 없습니다.'));return}
-    const more=dates.length>friendShown?[button('','이전 기록 더 보기',()=>{friendShown+=30;renderFriendView()})]:[];
-    if(more[0])more[0].style.cssText='width:100%;padding:14px';
-    body.replaceChildren(columns(),...dates.slice(0,friendShown).map(date=>theirDay(d,entries,date)),...more);return;
-  }
-  const has=new Set(entries.map(e=>e.date)), years=el('div','sheet-foot');
-  const move=n=>{friendYear+=n;renderFriendView()};
-  const title=el('b','',friendYear+'년');title.style.cssText='flex:2;text-align:center;align-self:center;font-size:22px';
-  years.append(button('','‹',()=>move(-1)),title,button('','›',()=>move(1)));
-  const months=[];
-  for(let m=0;m<12;m++){
-    const block=el('div','month-block'), grid=el('div','grid');
-    for(let i=0;i<new Date(friendYear,m,1).getDay();i++)grid.append(el('span'));
-    for(let n=1;n<=new Date(friendYear,m+1,0).getDate();n++){
-      const s=iso(new Date(friendYear,m,n)), b=button('day'+(has.has(s)?' has':'')+(s===today()?' today':''),null,()=>{
-        sheet(label(s),...(has.has(s)?[columns(),theirDay(d,entries,s)]:[el('p','note','기록이 없습니다.')]))});
-      b.append(el('i','',n));b.disabled=s>today();
-      if(has.has(s))b.style.setProperty('--split',theirColor(d,d.days?.[s]));
-      grid.append(b);
-    }
-    block.append(el('h3','',`${m+1}월`),grid);months.push(block);
-  }
-  body.replaceChildren(years,...months);
-  const now=new Date();
-  if(friendYear===now.getFullYear())setTimeout(()=>{const v=$('friendView');v.scrollTop+=months[now.getMonth()].getBoundingClientRect().top-v.querySelector('header').offsetHeight},0);
+function theirDay(d,entries,date,alwaysOpen){
+  const sec=el('div','day-block'), divider=el('div','divider'), info=el('span'), rows=el('div'), split=theirSplit(d,date);
+  const items=entries.filter(e=>e.date===date).sort((a,b)=>orderOf(a)-orderOf(b));
+  const open=alwaysOpen||friendOpened.has(date)||(date===today()&&!d.done?.[date]);
+  info.append(dayLabel(date));
+  if(split){const tag=el('span','tag',split);paint(tag,theirColor(d,split));paint(sec,theirColor(d,split));info.append(' · ',tag)}
+  if(alwaysOpen)divider.append(info);
+  else divider.append(foldHead(sec,info,items.length,open,()=>{
+    friendOpened.has(date)?friendOpened.delete(date):friendOpened.add(date);const next=theirDay(d,entries,date);sec.replaceWith(next);reveal(next)}));
+  if(open)rows.append(...items.map(staticRow));
+  sec.append(divider,rows);return sec;
 }
+// 기록은 내 기록 탭처럼 오래된 날이 위, 최근이 아래. 캘린더도 내 것과 같은 모양
+function renderFriendView(first){
+  const f=friendView, d=f.data, entries=theirEntries(d), body=$('friendBody'), v=$('friendView');
+  if(f.mode==='log'){
+    const dates=[...new Set(entries.map(e=>e.date))].sort();
+    if(!dates.length){body.replaceChildren(el('p','note','아직 기록이 없습니다.'));return}
+    const more=[];
+    if(dates.length>friendShown){const b=button('','이전 기록 더 보기',()=>{const h=v.scrollHeight;friendShown+=60;renderFriendView();v.scrollTop+=v.scrollHeight-h});b.style.cssText='width:100%;padding:14px';more.push(b)}
+    body.replaceChildren(...more,...dates.slice(-friendShown).map(date=>theirDay(d,entries,date)));
+    if(first)v.scrollTop=v.scrollHeight;return;
+  }
+  const has=new Set(entries.map(e=>e.date));
+  const months=monthBlocks(friendYear,has,s=>theirColor(d,theirSplit(d,s)),()=>false,s=>
+    sheet(label(s),...(has.has(s)?[columns(),theirDay(d,entries,s,true)]:[el('p','note','기록이 없습니다.')])));
+  const names=[...(Array.isArray(d.splits)?d.splits:[]),...(Array.isArray(d.extras)?d.extras:[])].filter(n=>typeof n==='string'&&n);
+  $('friendYear').textContent=friendYear+'년';
+  $('friendLegend').replaceChildren(...legendNodes(names,n=>theirColor(d,n)));
+  body.replaceChildren(...months);
+  const now=new Date();v.scrollTop=0;
+  if(friendYear===now.getFullYear()&&now.getMonth())v.scrollTop=months[now.getMonth()].getBoundingClientRect().top-v.querySelector('header').offsetHeight;
+}
+$('friendYear').onclick=()=>chooseYear(friendYear,theirEntries(friendView.data).map(e=>e.date),y=>{friendYear=y;renderFriendView()});
 
-// ── 메시지 ──
+// ── 메시지: 화면 전체를 쓰는 대화 페이지 ──
 const PRESETS=['오늘 몇 시에 운동해?','오늘 어느 부위 해?','같이 운동해요!','좋아요, 같이 해요!','오늘은 어려워요'];
-let chatTimer=null;
+let talk=null;
+const clock=t=>new Date(t).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
 function chat(f){
-  const me=cloud.session.uid, box=el('div','chat'), presets=el('div','presets'), line=el('div','compose'), input=el('input'), result=el('p','note');
-  input.placeholder='메시지';input.maxLength=200;input.setAttribute('aria-label','메시지');input.enterKeyHint='send';
-  let shown='', busy=false;
+  closeChat(true);
+  const me=cloud.session.uid, list=$('chatList'), input=$('chatInput');
+  const t=talk={f,rows:[],waiting:[],key:null,receipts:true};
+  $('chatName').textContent=f.nickname;$('chatWho').replaceChildren(avatar(f));
+  input.textContent='';$('chatError').textContent='';list.replaceChildren();
+  const draw=()=>{
+    const stick=list.scrollHeight-list.scrollTop-list.clientHeight<80||!list.childElementCount;
+    const all=[...t.rows,...t.waiting], nodes=[];let day='';
+    const lastMine=all.map(m=>m.sender).lastIndexOf(me);
+    all.forEach((m,i)=>{
+      const d=iso(new Date(m.created_at));if(d!==day){day=d;nodes.push(el('small','day-mark',label(d)))}
+      const line=el('div','msg'+(m.sender===me?' mine':'')), bubble=el('p','',m.body), time=el('time','',clock(m.created_at));
+      line.append(bubble,time);nodes.push(line);
+      if(i===lastMine){const state_=m.failed?'보내지 못했습니다':m.pending?'보내는 중…':m.read?(m.read_at?clock(m.read_at)+' ':'')+'읽음':'전송됨';
+        nodes.push(el('small','receipt',state_))}
+    });
+    list.replaceChildren(...(nodes.length?nodes:[el('small','day-mark','아직 주고받은 메시지가 없습니다.')]));
+    if(stick)list.scrollTop=list.scrollHeight;
+  };
   const load=async()=>{
     try{
-      const rows=await api('GET',`messages?select=id,sender,body,created_at&or=(and(sender.eq.${me},recipient.eq.${f.id}),and(sender.eq.${f.id},recipient.eq.${me}))&order=created_at.desc&limit=50`);
-      const key=rows.map(r=>r.id).join();
-      if(key!==shown||!rows.length){shown=key;
-        let day='';const nodes=[];
-        for(const m of rows.reverse()){const d=iso(new Date(m.created_at));if(d!==day){day=d;nodes.push(el('small','',label(d)))}
-          nodes.push(el('p',m.sender===me?'mine':'',m.body))}
-        box.replaceChildren(...(nodes.length?nodes:[el('small','','아직 주고받은 메시지가 없습니다.')]));box.scrollTop=box.scrollHeight}
+      const query=cols=>api('GET',`messages?select=${cols}&or=(and(sender.eq.${me},recipient.eq.${f.id}),and(sender.eq.${f.id},recipient.eq.${me}))&order=created_at.desc&limit=50`);
+      let rows;
+      // 서버를 아직 업데이트하지 않았으면 읽은 시각 칸이 없다
+      try{rows=await query('id,sender,body,created_at,read'+(t.receipts?',read_at':''))}
+      catch(e){if(e.code!=='42703')throw e;t.receipts=false;rows=await query('id,sender,body,created_at,read')}
+      if(talk!==t)return;
+      const key=JSON.stringify(rows);
+      if(key!==t.key){t.key=key;t.rows=rows.reverse();const have=new Set(t.rows.map(r=>r.id));t.waiting=t.waiting.filter(w=>!have.has(w.id));draw()}
+      $('chatError').textContent='';
+      if(document.hidden)return;
       if(unread.delete(f.id)){showBadge();drawn&&renderFriends()}
       await api('PATCH',`messages?sender=eq.${f.id}&recipient=eq.${me}&read=eq.false`,{read:true},'return=minimal');
-    }catch(e){result.textContent='메시지를 불러오지 못했습니다. '+why(e)}
+    }catch(e){if(talk===t)$('chatError').textContent='메시지를 불러오지 못했습니다. '+why(e)}
   };
-  const send=async text=>{
-    if(!text||busy)return;busy=true;result.textContent='';
-    try{
-      const [made]=await api('POST','messages?select=id',{recipient:f.id,body:text},'return=representation');
-      input.value='';await load();
-      const r=await push('POST',{id:made.id}).catch(()=>null);
-      if(!r?.sent)result.textContent='메시지는 저장했지만 상대에게 알림은 가지 않았습니다.';
-    }catch(e){result.textContent='보내지 못했습니다. '+why(e)}
-    busy=false;
+  // 누르는 즉시 말풍선을 띄우고 뒤에서 차례대로 보낸다
+  let queue=Promise.resolve(), lastText='', lastAt=0;
+  const send=text=>{
+    text=text.trim().slice(0,200);
+    if(!text||text===lastText&&Date.now()-lastAt<700)return false;
+    lastText=text;lastAt=Date.now();
+    const temp={sender:me,body:text,created_at:new Date().toISOString(),pending:true};
+    t.waiting.push(temp);draw();list.scrollTop=list.scrollHeight;
+    queue=queue.then(async()=>{
+      try{
+        const [made]=await api('POST','messages?select=id',{recipient:f.id,body:text},'return=representation');
+        temp.id=made.id;temp.pending=false;
+        push('POST',{id:made.id}).then(r=>r?.sent,()=>0).then(sent=>{if(!sent&&talk===t)$('chatError').textContent='상대에게 알림은 가지 않았습니다.'});
+        await load();
+      }catch(e){temp.pending=false;temp.failed=true;if(talk===t){$('chatError').textContent='보내지 못했습니다. '+why(e);draw()}}
+    });
+    return true;
   };
+  const submit=()=>{if(send(input.textContent))input.textContent=''};
+  // 누를 때 키보드가 내려가며 화면이 밀리지 않게 초점을 붙잡는다
+  const keep=b=>{b.onpointerdown=b.onmousedown=e=>e.preventDefault();return b};
   const mine=planOf(state);
-  for(const t of [...PRESETS,...(mine?[`오늘 나는 ${mine.text.replace(/ (예정|완료)$/,'')} 해요`]:[])])presets.append(button('',t,()=>send(t)));
-  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)send(input.value.trim())};
-  line.append(input,button('pill','보내기',()=>send(input.value.trim())));
-  sheet(f.nickname,box,presets,line,result);
-  clearInterval(chatTimer);load();chatTimer=setInterval(()=>document.hidden||load(),6000);
+  $('chatPresets').replaceChildren(...[...PRESETS,...(mine?[`오늘 나는 ${mine.text.replace(/ (예정|완료)$/,'')} 해요`]:[])].map(x=>keep(button('',x,()=>send(x)))));
+  $('chatPresets').scrollLeft=0;keep($('chatSend')).onclick=submit;
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();submit()}};
+  t.load=load;t.timer=setInterval(()=>document.hidden||load(),3000);
+  $('chat').classList.add('open');$('chat').inert=false;fit_();draw();load();
 }
-$('sheet').addEventListener('close',()=>{clearInterval(chatTimer);$('sheet').style.marginBottom=''});
-// 키보드가 올라오면 메시지 창을 그 위로 올린다
-visualViewport?.addEventListener('resize',()=>{
-  const gap=innerHeight-visualViewport.height-visualViewport.offsetTop;
-  $('sheet').style.marginBottom=$('sheet').open&&gap>150?gap+'px':'';
-});
+function closeChat(instant){
+  if(!talk)return;clearInterval(talk.timer);talk=null;
+  document.activeElement?.blur?.();
+  const c=$('chat');c.style.transition=instant?'none':'';c.classList.remove('open');c.inert=true;
+}
+$('chatBack').onclick=()=>closeChat();
+// 왼쪽 가장자리에서 오른쪽으로 밀면 뒤로 간다
+let edge=null;
+$('chat').addEventListener('touchstart',e=>{const t=e.touches[0];edge=t.clientX<32?[t.clientX,t.clientY]:null},{passive:true});
+$('chat').addEventListener('touchend',e=>{const t=e.changedTouches[0];if(edge&&t.clientX-edge[0]>70&&Math.abs(t.clientY-edge[1])<60)closeChat();edge=null},{passive:true});
+// 키보드가 올라오면 대화 화면을 남은 높이에 맞춘다
+function fit_(){
+  const c=$('chat'), v=window.visualViewport;if(!v)return;
+  const up=innerHeight-v.height>150;
+  c.style.height=up?v.height+'px':'';c.style.top=up?v.offsetTop+'px':'';c.classList.toggle('keys',up);
+  if(up)$('chatList').scrollTop=$('chatList').scrollHeight;
+}
+window.visualViewport?.addEventListener('resize',fit_);
+window.visualViewport?.addEventListener('scroll',fit_);
+// 다른 탭으로 옮기면 대화를 닫는다
+document.querySelector('nav').addEventListener('pointerup',()=>closeChat(true));
 
 function showBadge(){$('badge').hidden=!unread.size}
 async function checkUnread(){
@@ -365,10 +411,11 @@ function openPending(){
 }
 navigator.serviceWorker?.addEventListener('message',e=>{
   if(e.data?.type==='open'){pending=e.data.from;tab('friends');openPending();renderFriends()}
-  checkUnread();
+  checkUnread();talk?.load();
 });
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)return;
+  talk?.load();
   slideTo(fstack,fopen?1:0,true);checkUnread();if(tabId==='friends')renderFriends();
 });
 addEventListener('resize',()=>slideTo(fstack,fopen?1:0,true));

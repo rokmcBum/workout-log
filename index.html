@@ -23,7 +23,7 @@ var m=document.createElement('meta');m.name='apple-mobile-web-app-status-bar-sty
 :root[data-theme=dark]{--bg:#000;--text:#fff;--sub:#98989f;--line:rgba(120,120,128,.30);--tint:#0091ff;--fill:rgba(118,118,128,.24);--glass:rgba(44,44,48,.62);--edge:rgba(255,255,255,.16);--sheet:rgba(28,28,30,.95);--shade:0 10px 34px rgba(0,0,0,.6);color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 *,*::before,*::after{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-input,textarea{-webkit-user-select:text;user-select:text}
+input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
 html{touch-action:manipulation}
 body{color:var(--text);font:17px/1.3 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.3px}
@@ -50,8 +50,6 @@ h1.center{justify-content:center}
 .round{width:44px;height:44px;border-radius:50%;padding:0;flex:none;display:grid;place-items:center;color:var(--text);background:var(--glass);box-shadow:var(--shade),inset 0 0 0 1px var(--edge)}
 .bar{display:flex;padding:10px 16px 0}
 .bar+h1{padding-top:8px}
-#calTitle{font:inherit;color:var(--text);padding:0}
-#calTitle::after{content:"⌄";color:var(--tint);margin-left:8px;font-size:24px}
 h1 .split-name{font-size:19px;font-weight:700;letter-spacing:-.3px;color:var(--split,var(--tint));background:color-mix(in srgb,var(--split,var(--tint)) 15%,transparent);border-radius:99px;padding:6px 16px;margin-left:auto}
 
 .row,.cols{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,clamp(43px,12vw,64px));padding:0 8px 0 18px}
@@ -94,8 +92,6 @@ mark{background:none;color:var(--tint);font-weight:700}
 .actions .add{grid-column:2;justify-self:center}
 .actions .finish{grid-column:3;background:var(--split,var(--red));color:#fff}
 
-.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding:14px 18px 0;font-size:13px;color:var(--sub)}
-.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--split);margin-right:6px}
 .week,.grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;padding:0 6px}
 .week{font-size:12px;font-weight:600;color:var(--sub);padding-bottom:8px;border-bottom:.5px solid var(--line)}
 .grid{row-gap:6px;padding-bottom:8px}
@@ -163,7 +159,6 @@ dialog::backdrop{background:rgba(0,0,0,.3)}
 .slider input::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 /* 친구 탭 */
 .option.del{color:var(--red)}
-#friendView .week{margin:0}
 #fstack{display:flex;height:100%;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
 #fstack::-webkit-scrollbar{display:none}
 #friendBody .row{cursor:default}
@@ -186,10 +181,6 @@ nav em{position:absolute;top:6px;left:calc(50% + 9px);width:9px;height:9px;borde
 .banner{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 16px;padding:10px 12px 10px 18px;border-radius:22px;background:var(--fill);font-size:14px}
 .pill{background:var(--tint);color:#fff;border-radius:99px;padding:8px 16px;font-size:14px;font-weight:600;white-space:nowrap}
 .bigcode{display:block;text-align:center;font-size:40px;font-weight:700;letter-spacing:8px;padding:6px 0 4px;-webkit-user-select:text;user-select:text}
-.chat{display:flex;flex-direction:column;gap:6px;height:34dvh;overflow-y:auto;padding:4px 16px 10px}
-.chat p{margin:0;max-width:78%;align-self:flex-start;padding:9px 14px;border-radius:20px;background:var(--fill);overflow-wrap:anywhere;font-size:16px}
-.chat p.mine{align-self:flex-end;background:var(--tint);color:#fff}
-.chat small{align-self:center;color:var(--sub);font-size:12px;padding:4px}
 .presets{display:flex;gap:8px;overflow-x:auto;padding:6px 16px;scrollbar-width:none}
 .presets button{flex:none;background:var(--fill);border-radius:99px;padding:8px 14px;font-size:14px;font-weight:600}
 .compose{display:flex;gap:10px;align-items:center;padding:6px 16px}
@@ -208,6 +199,82 @@ nav em{position:absolute;top:6px;left:calc(50% + 9px);width:9px;height:9px;borde
 .acts .act.new::after{top:6px}
 #friendHome .item{border:0;margin-left:16px}
 #friendHome .group{font-size:20px;color:var(--text);font-weight:700;margin-top:22px;margin-bottom:6px}
+
+/* 분할색 글자와 색 위의 글자 */
+h1 .split-name,.divider .split-name,.tag,.set .w,.day.live i,.friend .info small{color:var(--split-text,var(--split,var(--tint)))}
+.friend .info small{color:var(--split,var(--sub))}
+.tag{color:var(--split-text,var(--split,var(--sub)))}
+.day.has:not(.live) i{color:var(--ink,#fff);box-shadow:inset 0 0 0 .5px var(--line)}
+.actions .finish{color:var(--ink,#fff)}
+/* 접는 날짜 */
+.fold{flex:1;display:flex;align-items:center;gap:8px;min-width:0;min-height:40px;padding:0;color:var(--sub);text-align:left;font-weight:600}
+.fold:active{transform:none}
+.fold em{margin-left:auto;font-style:normal;font-weight:400}
+.fold s{width:8px;height:8px;border:solid var(--sub);border-width:2px 2px 0 0;transform:rotate(45deg);margin:0 2px 0 4px}
+.fold s.open{margin-left:auto;transform:rotate(135deg)}
+.day-block.closed .divider{padding:8px 20px}
+.edit-day{padding:6px 0 6px 18px}
+/* 꾹 눌러 옮기는 종목 */
+.row.lifted{background:var(--sheet);box-shadow:var(--shade);border-radius:16px;position:relative;z-index:2;transform:scale(1.02)}
+/* 브랜드 로고: 배경 없이 그대로. 어두운 화면에서는 검은 부분만 희게 */
+.logo{height:17px;max-width:38px;object-fit:contain;flex:none;pointer-events:none}
+:root[data-theme=dark] .logo-hammer,:root[data-theme=dark] .logo-arsenal{filter:invert(1)}
+:root[data-theme=dark] .logo-gym80{content:url(logos/gym80-dark.png)}
+.brand,.edit .pick button.brand,.brandline{display:flex;align-items:center;gap:5px;max-width:100%}
+.brand>span{min-width:0;overflow-wrap:anywhere}
+.option .logo,.item .logo{height:22px;max-width:52px;width:52px}
+.item button.brandline{gap:10px}
+.chevron{color:var(--sub);margin-left:2px}
+/* 캘린더 머리글: 년도 오른쪽에 분할색 */
+.calhead{display:flex;align-items:center;gap:14px;padding:10px 16px 10px 20px;min-height:60px}
+.year{flex:none;font-size:28px;font-weight:700;letter-spacing:-.8px;color:var(--text);padding:0;white-space:nowrap}
+.year::after{content:"⌄";color:var(--tint);margin-left:6px;font-size:21px}
+.legend{flex:1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 10px;font-size:12px;color:var(--sub);min-width:0}
+.legend span{display:flex;align-items:center;white-space:nowrap}
+.legend span::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--split);box-shadow:inset 0 0 0 .5px var(--line);margin-right:4px}
+.month-block h3 small{font-size:13px;font-weight:600;color:var(--sub);margin-left:8px;letter-spacing:-.2px}
+#friendView h1{padding-top:8px;min-height:0;padding-bottom:4px}
+/* 분할 설정의 경계 */
+.border{border-bottom:.5px solid var(--line)}
+#splits .border>.item{padding-top:8px;padding-bottom:12px;border:0}
+.border .group{margin:0 20px;padding:18px 0 6px;border-top:8px solid var(--fill)}
+/* 친구 목록: 기록·캘린더는 묶고 메시지는 따로 */
+.friend{gap:8px;padding-left:14px;padding-right:10px}
+.friend .info{gap:10px}
+.acts+.acts{margin-left:0}
+.acts.solo{padding:0}
+.acts.solo .act{width:44px}
+.acts .act{width:38px}
+/* 대화 페이지 */
+#chat{position:fixed;z-index:8;left:0;right:0;top:0;height:100%;display:flex;flex-direction:column;background:var(--bg);transform:translateX(100%);visibility:hidden;transition:transform .32s cubic-bezier(.32,.72,0,1),visibility 0s .32s}
+#chat.open{transform:none;visibility:visible;transition:transform .32s cubic-bezier(.32,.72,0,1)}
+#chat header{position:static;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 16px 8px;border-bottom:.5px solid var(--line)}
+#chat .with{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;font-size:13px}
+#chat .space{width:44px}
+#chatList{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:4px;padding:10px 14px}
+#chatList>:first-child{margin-top:auto}
+.msg{display:flex;align-items:flex-end;gap:6px;flex:none}
+.msg p{margin:0;max-width:74%;padding:9px 14px;border-radius:20px;background:var(--fill);overflow-wrap:anywhere;white-space:pre-wrap;font-size:17px;-webkit-user-select:text;user-select:text}
+.msg time{font-size:10px;color:var(--sub);white-space:nowrap;padding-bottom:3px}
+.msg.mine{flex-direction:row-reverse}
+.msg.mine p{background:var(--tint);color:#fff}
+.day-mark{align-self:center;color:var(--sub);font-size:12px;padding:10px 4px 4px}
+.receipt{align-self:flex-end;color:var(--sub);font-size:11px;font-weight:600;padding:0 4px 2px}
+#chatError{margin:0;padding:0 18px;font-size:12px;color:var(--sub)}
+#chatError:empty{display:none}
+.presets{flex:none;touch-action:pan-x}
+.presets button{min-height:38px}
+.composer{display:flex;align-items:flex-end;gap:8px;padding:4px 12px max(10px,env(safe-area-inset-bottom))}
+#chat.keys .composer{padding-bottom:8px}
+#chatInput{flex:1;min-width:0;max-height:96px;overflow-y:auto;padding:9px 16px;border-radius:21px;background:var(--fill);font-size:17px;outline:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#chatInput:empty::before{content:attr(data-placeholder);color:var(--sub);pointer-events:none}
+#chatSend{width:40px;height:40px;border-radius:50%;padding:0;flex:none;display:grid;place-items:center;background:var(--tint);color:#fff}
+/* 캘린더 머리글 뒤로 날짜가 비치지 않게 */
+#cal header,#friendView header{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+.row,.cols{grid-template-columns:minmax(0,1fr) repeat(5,clamp(43px,11.4vw,64px))}
+.row .logo{max-width:20px;height:12px}
+.row .brand{gap:3px;font-size:11.5px;letter-spacing:-.4px}
+.edit .pick button.brand{font-size:11.5px;padding:5px 4px}
 </style>
 </head>
 <body>
@@ -218,13 +285,13 @@ nav em{position:absolute;top:6px;left:calc(50% + 9px);width:9px;height:9px;borde
   <button id="older" hidden>이전 기록 더 보기</button><div id="days"></div>
 </div></section>
 <section class="panel" id="cal"><div class="scroll" id="calScroll">
-  <header><h1 class="center"><button id="calTitle"></button></h1>
+  <header><div class="calhead"><button class="year" id="calTitle"></button><div class="legend" id="legend"></div></div>
   <div class="week"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div></header>
-  <div class="legend" id="legend"></div><div id="months"></div>
+  <div id="months"></div>
 </div></section>
 <section class="panel" id="friends"><div id="fstack">
   <div class="slide scroll" id="friendHome"></div>
-  <div class="slide scroll" id="friendView" hidden><header><div class="bar"><button class="round" id="friendBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="friendViewTitle"></h1></header><div id="friendBody"></div></div>
+  <div class="slide scroll" id="friendView" hidden><header><div class="bar"><button class="round" id="friendBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="friendViewTitle"></h1><div class="calhead"><button class="year" id="friendYear"></button><div class="legend" id="friendLegend"></div></div><div class="week" id="friendWeek"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div class="cols" id="friendCols"><span>머신</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div></header><div id="friendBody"></div></div>
 </div></section>
 <section class="panel" id="set"><div id="stack">
   <div class="slide scroll" id="menu"><header><h1>설정</h1></header>
@@ -234,7 +301,7 @@ nav em{position:absolute;top:6px;left:calc(50% + 9px);width:9px;height:9px;borde
 <button class="nav-row" id="dark" role="switch"><span class="ico" style="--c:#5856d6"><svg viewBox="0 0 24 24"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg></span><span class="text">다크 모드<span class=switch></span></span></button>
   </div>
   <div class="slide scroll" id="sub" hidden><header><div class="bar"><button class="round back" id="back" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button></div><h1 id="subTitle"></h1></header>
-  <div class="page" id="splitPage" hidden><div id="splits"></div><p class="note">색 점을 누르면 색을 바꾸고, ≡를 끌면 순서를 바꿉니다. 이 순서대로 다음 분할이 미리 선택됩니다. 이름을 바꾸면 지난 날짜에도 함께 바뀝니다.</p></div>
+  <div class="page" id="splitPage" hidden><div id="splits"></div><p class="note">색 점을 누르면 색을 바꾸고, ≡를 끌면 순서를 바꾸거나 경계 위아래로 옮깁니다. 경계 위의 분할만 순서대로 미리 선택됩니다. 이름을 바꾸면 지난 날짜에도 함께 바뀝니다.</p></div>
   <div class="page" id="brandPage" hidden><div id="catalog"></div></div>
   <div class="page" id="backupPage" hidden>
     <div class="item"><button id="export">백업 파일 저장하기</button></div>
@@ -253,6 +320,13 @@ nav em{position:absolute;top:6px;left:calc(50% + 9px);width:9px;height:9px;borde
 <button data-tab="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.500" rx="4"/><path d="M3.500 10h17M8 3v4M16 3v4"/></svg>캘린더</button>
 <button data-tab="friends"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20.500a7.500 7.500 0 0 1 15 0"/></svg>친구<em id="badge" hidden></em></button>
 <button data-tab="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.200"/><path d="M19.400 15a1.650 1.650 0 0 0 .330 1.820l.060.060a2 2 0 1 1-2.830 2.830l-.060-.060a1.650 1.650 0 0 0-1.820-.330 1.650 1.650 0 0 0-1 1.510V21a2 2 0 0 1-4 0v-.090A1.650 1.650 0 0 0 9 19.400a1.650 1.650 0 0 0-1.820.330l-.060.060a2 2 0 1 1-2.830-2.830l.060-.060a1.650 1.650 0 0 0 .330-1.820 1.650 1.650 0 0 0-1.510-1H3a2 2 0 0 1 0-4h.090A1.650 1.650 0 0 0 4.600 9a1.650 1.650 0 0 0-.330-1.820l-.060-.060a2 2 0 1 1 2.830-2.830l.060.060a1.650 1.650 0 0 0 1.820.330H9a1.650 1.650 0 0 0 1-1.510V3a2 2 0 0 1 4 0v.090a1.650 1.650 0 0 0 1 1.510 1.650 1.650 0 0 0 1.820-.330l.060-.060a2 2 0 1 1 2.830 2.830l-.060.060a1.650 1.650 0 0 0-.330 1.820V9a1.650 1.650 0 0 0 1.510 1H21a2 2 0 0 1 0 4h-.090a1.650 1.650 0 0 0-1.510 1z"/></svg>설정</button></nav>
+<section id="chat" aria-label="메시지" inert>
+  <header><button class="round" id="chatBack" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M14.500 5.500l-6.500 6.500 6.500 6.500"/></svg></button><div class="with"><span id="chatWho"></span><b id="chatName"></b></div><span class="space"></span></header>
+  <div id="chatList"></div>
+  <p id="chatError" role="status"></p>
+  <div id="chatPresets" class="presets"></div>
+  <div class="composer"><div id="chatInput" contenteditable="plaintext-only" role="textbox" aria-label="메시지" data-placeholder="메시지" enterkeyhint="send"></div><button id="chatSend" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>
+</section>
 <dialog id="sheet"><div class="sheet-head"><button id="sheetClose">닫기</button><span id="sheetTitle"></span><button id="sheetDone">완료</button></div><div class="sheet-list" id="sheetList"></div></dialog>
 <script src="app.js"></script>
 <script src="config.js"></script>

@@ -58,4 +58,16 @@ drop policy if exists "내 기기만 다룬다" on public.push_subs;
 create policy "내 기기만 다룬다" on public.push_subs
   for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- 읽은 시각. 읽음으로 바뀔 때 서버 시각을 적는다
+alter table public.messages add column if not exists read_at timestamptz;
+create or replace function public.set_read_at() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.read and not old.read then new.read_at := now(); end if;
+  return new;
+end $$;
+drop trigger if exists messages_read_at on public.messages;
+create trigger messages_read_at before update on public.messages
+  for each row execute function public.set_read_at();
+
 notify pgrst, 'reload schema';
