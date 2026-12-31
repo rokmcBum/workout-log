@@ -210,38 +210,98 @@ function sync(){document.querySelectorAll('.finish').forEach(b=>b.disabled=!entr
 
 // 펼쳐 둔 날짜. 운동 중인 날이 아니면 접혀 있는 게 기본이다
 const opened=new Set();
-// 날짜를 꾹 누르지 않고 톡 누르면 접고 편다. 꾹 누르면 종목 순서를 바꾼다
+// 잡은 줄은 손가락을 따라오고, 나머지는 미끄러지며 자리를 비켜 준다.
+// 끄는 동안에는 문서 순서를 바꾸지 않아 터치가 끊기지 않는다
+function liftSort(box,items,startY,onDrop){
+  const scroller=box.closest('.scroll'), from=items.indexOf(box), s0=scroller.scrollTop;
+  const rects=items.map(n=>n.getBoundingClientRect()), mine=rects[from], h=mine.height;
+  const min=rects[0].top-mine.top, max=rects.at(-1).bottom-mine.bottom;
+  let y=startY, dy=0, to=from, frame=0, live=true;
+  box.parentNode.classList.add('sorting');box.classList.add('lifted');
+  const place=()=>{
+    dy=Math.max(min-12,Math.min(max+12,y-startY+scroller.scrollTop-s0));
+    box.style.transform=`translateY(${dy}px)`;
+    to=from;
+    rects.forEach((r,j)=>{const mid=r.top+r.height/2;
+      if(j>from&&mine.bottom+dy>mid)to=Math.max(to,j);
+      if(j<from&&mine.top+dy<mid)to=Math.min(to,j)});
+    items.forEach((n,j)=>{if(n!==box)n.style.transform=j>from&&j<=to?`translateY(${-h}px)`:j<from&&j>=to?`translateY(${h}px)`:''});
+  };
+  // 화면 끝에 가까이 가면 천천히 따라 스크롤한다
+  const auto=()=>{if(!live)return;
+    const top=scroller.querySelector('header').offsetHeight+40, bottom=innerHeight-130;
+    const speed=y<top?-Math.min(10,(top-y)/5):y>bottom?Math.min(10,(y-bottom)/5):0;
+    if(speed){const was=scroller.scrollTop;scroller.scrollTop+=speed;if(scroller.scrollTop!==was)place()}
+    frame=requestAnimationFrame(auto)};
+  frame=requestAnimationFrame(auto);
+  return {
+    move(next){y=next;place()},
+    drop(){
+      live=false;cancelAnimationFrame(frame);
+      const end=to>from?rects[to].bottom-mine.bottom:rects[to].top-mine.top;
+      box.classList.add('dropping');box.classList.remove('lifted');box.style.transform=`translateY(${end}px)`;
+      setTimeout(()=>{
+        box.parentNode?.classList.remove('sorting');box.classList.remove('dropping');
+        items.forEach(n=>n.style.transform='');
+        if(to>from)items[to].after(box);else if(to<from)items[to].before(box);
+        onDrop();
+      },260);
+    }
+  };
+}
+// 날짜를 톡 누르면 접고 편다. 종목을 꾹 누르면 순서를 바꾼다
 function sortable(row){
-  let timer=null, active=false, x=0, y=0;
+  let timer=null, drag=null, x=0, y=0;
   const cancel=()=>{clearTimeout(timer);timer=null};
   row.addEventListener('touchstart',e=>{
-    if(e.touches.length>1||document.activeElement===e.target&&e.target.matches('input,textarea'))return;
+    if(drag||e.touches.length>1||document.activeElement===e.target&&e.target.matches('input,textarea'))return;
     ({clientX:x,clientY:y}=e.touches[0]);cancel();
-    timer=setTimeout(()=>{if(!row.dataset.id)return;active=true;document.activeElement?.blur?.();row.classList.add('lifted');navigator.vibrate?.(10)},420);
+    timer=setTimeout(()=>{
+      const rows=row.parentNode;if(!row.dataset.id||rows.classList.contains('sorting'))return;
+      document.activeElement?.blur?.();navigator.vibrate?.(10);
+      drag=liftSort(row,[...rows.children],y,()=>{
+        const order=new Map([...rows.children].filter(r=>r.dataset.id).map((r,i)=>[+r.dataset.id,i+1]));
+        persist({entries:state.entries.map(v=>order.has(v.id)?{...v,o:order.get(v.id)}:v)})});
+    },380);
   },{passive:true});
   row.addEventListener('touchmove',e=>{
     const t=e.touches[0];
-    if(!active){if(Math.abs(t.clientX-x)>8||Math.abs(t.clientY-y)>8)cancel();return}
-    e.preventDefault();
-    const middle=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2};
-    let prev=row.previousElementSibling,next=row.nextElementSibling;
-    while(prev&&t.clientY<middle(prev)){row.after(prev);prev=row.previousElementSibling}
-    while(next&&t.clientY>middle(next)){row.before(next);next=row.nextElementSibling}
+    if(!drag){if(Math.abs(t.clientX-x)>8||Math.abs(t.clientY-y)>8)cancel();return}
+    e.preventDefault();drag.move(t.clientY);
   },{passive:false});
-  const end=e=>{cancel();if(!active)return;active=false;e.preventDefault();row.classList.remove('lifted');
-    const order=new Map([...row.parentNode.children].filter(r=>r.dataset.id).map((r,i)=>[+r.dataset.id,i+1]));
-    persist({entries:state.entries.map(v=>order.has(v.id)?{...v,o:order.get(v.id)}:v)});
+  const end=e=>{cancel();if(!drag)return;e.preventDefault();drag.drop();drag=null;
     // 손을 뗀 자리의 버튼이 눌리지 않게 한 번 막는다
     const stop=c=>{c.stopPropagation();c.preventDefault()};row.addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>row.removeEventListener('click',stop,true),350)};
   row.addEventListener('touchend',end);row.addEventListener('touchcancel',end);
   row.addEventListener('contextmenu',e=>e.preventDefault());
   return row;
 }
+// 높이가 흐르듯 늘고 줄면서 내용이 나타나고 사라진다
+const EASE='cubic-bezier(.32,.72,0,1)';
+function slide(node,open){
+  const full={height:node.offsetHeight+'px',opacity:1}, none={height:'0px',opacity:0,paddingTop:0,paddingBottom:0};
+  node.style.overflow='hidden';
+  const a=node.animate(open?[none,full]:[full,none],{duration:380,easing:EASE,fill:open?'none':'forwards'});
+  const done=()=>{if(open)node.style.overflow=''};
+  return a.finished.then(done,done);
+}
+const turnArrow=(sec,open)=>sec.querySelector('.fold s')?.animate([{transform:`rotate(${open?45:135}deg)`},{transform:`rotate(${open?135:45}deg)`}],{duration:380,easing:EASE,fill:open?'none':'forwards'});
+// 접힌 날짜를 펴거나, 펼친 날짜를 접는다
+function toggleFold(sec,open,build,after){
+  if(sec.dataset.busy)return;sec.dataset.busy=1;
+  if(open){
+    turnArrow(sec,false);sec.querySelector('.edit-day')?.animate([{opacity:1},{opacity:0}],{duration:200,fill:'forwards'});
+    slide(sec.querySelector('.day-body'),false).then(()=>{const next=build();sec.replaceWith(next);after?.()});
+  }else{
+    const next=build();sec.replaceWith(next);turnArrow(next,true);
+    next.dataset.busy=1;slide(next.querySelector('.day-body'),true).then(()=>{delete next.dataset.busy;reveal(next);after?.()});
+  }
+}
 // 펼친 내용이 아래에 가려지면 보이는 만큼 끌어올린다
 function reveal(sec){
   const box=sec.closest('.scroll'), head=box.querySelector('header').offsetHeight, r=sec.getBoundingClientRect();
   const hidden=r.bottom-(innerHeight-100);
-  if(hidden>0)box.scrollTop+=Math.min(hidden,r.top-head);
+  if(hidden>0)box.scrollBy({top:Math.min(hidden,r.top-head),behavior:'smooth'});
 }
 const dayLabel=date=>(date.slice(0,4)===today().slice(0,4)?'':date.slice(0,4)+'년 ')+label(date);
 // 접을 수 있는 날짜 머리글. 내 기록과 친구 기록이 같이 쓴다
@@ -252,7 +312,7 @@ function foldHead(sec,info,count,open,toggle){
   sec.classList.toggle('closed',!open);return head;
 }
 function dayBlock(date){
-  const sec=el('div','day-block'), divider=el('div','divider'), rows=el('div'), items=entriesOf(date);
+  const sec=el('div','day-block'), divider=el('div','divider'), body=el('div','day-body'), rows=el('div'), items=entriesOf(date);
   sec.id='d'+date;
   const info=el('span'), canEdit=editable(date), open=canEdit||opened.has(date), pick=button('split-name',null,()=>pickSplit(date));
   pick.setAttribute('aria-label',label(date)+' 분할 선택');
@@ -264,7 +324,7 @@ function dayBlock(date){
     else if(split){const tag=el('span','tag',split);paint(tag,colorOf(split));info.append(' · ',tag)}
     if(state.done[date]&&!canEdit)info.append(' · 완료');
   };
-  sec.refresh();sec.append(divider,rows);
+  sec.refresh();body.append(rows);sec.append(divider,body);
   if(canEdit){
     divider.append(info);
     rows.append(...items.map(e=>sortable(editRow(date,e))));
@@ -277,15 +337,20 @@ function dayBlock(date){
     add.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';add.setAttribute('aria-label','운동 추가');
     const finish=button('finish round',null,()=>{
       document.activeElement.blur();
-      if(persist({done:{...state.done,[date]:true}})){editing=null;opened.clear();renderDays();toBottom()}});
+      if(sec.dataset.busy||!persist({done:{...state.done,[date]:true}}))return;
+      // 펼쳐 있던 날짜가 모두 부드럽게 접힌 다음 새로 그린다
+      sec.dataset.busy=1;
+      Promise.all([...$('days').querySelectorAll('.day-body,.actions')].filter(n=>n.offsetHeight).map(n=>slide(n,false)))
+        .then(()=>{editing=null;opened.clear();renderDays();toBottom()})});
     finish.innerHTML='<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';finish.setAttribute('aria-label',isCurrent?'운동 종료':'수정 완료');
     add.onpointerdown=finish.onpointerdown=e=>e.preventDefault();
     finish.dataset.date=date;finish.disabled=!items.length;
-    actions.append(add,finish);sec.append(actions);
+    actions.append(add,finish);body.append(actions);
   }else{
     divider.append(foldHead(sec,info,items.length,open,()=>{
+      if(sec.dataset.busy)return;
       opened.has(date)?opened.delete(date):opened.add(date);
-      const next=dayBlock(date);sec.replaceWith(next);reveal(next);updateTitle()}));
+      toggleFold(sec,open,()=>dayBlock(date),updateTitle)}));
     if(open){rows.append(...items.map(e=>sortable(lockedRow(e))));
       divider.append(button('edit-day','수정',()=>{if(unlock(date))toBottomOr(date)}))}
   }
@@ -375,21 +440,21 @@ function chooseYear(year,dates,onPick){
   choose('년도',years,`${year}년`,v=>onPick(parseInt(v)));
 }
 $('calTitle').onclick=()=>chooseYear(calYear,state.entries.map(e=>e.date),v=>{calYear=v;showCal()});
-// 끄는 줄은 그대로 두고 다른 줄을 옮겨야 터치가 끊기지 않는다
+// 분할 순서도 같은 움직임으로 바꾼다
 function dragToSort(handle,box){
-  let on=false;
-  handle.onpointerdown=e=>{e.preventDefault();on=true;box.classList.add('moving');try{handle.setPointerCapture(e.pointerId)}catch(err){}};
-  handle.onpointermove=e=>{if(!on)return;
-    const middle=n=>{const r=n.getBoundingClientRect();return r.top+r.height/2};
-    const stays=n=>n&&!n.classList.contains('last');
-    let prev=box.previousElementSibling,next=box.nextElementSibling;
-    while(prev&&!prev.matches('p')&&e.clientY<middle(prev)){box.after(prev);prev=box.previousElementSibling}
-    while(stays(next)&&e.clientY>middle(next)){box.before(next);next=box.nextElementSibling}};
-  handle.onpointerup=handle.onpointercancel=()=>{if(!on)return;on=false;
-    // 경계 위는 순서대로 도는 분할, 아래는 특수 루틴
-    const nodes=[...$('splits').children], cut=nodes.findIndex(c=>c.classList.contains('border'));
-    const names=list=>list.map(c=>c.dataset.name).filter(Boolean);
-    persist({splits:names(nodes.slice(0,cut)),extras:names(nodes.slice(cut))});renderSplits()};
+  let drag=null;
+  handle.onpointerdown=e=>{e.preventDefault();
+    const list=$('splits');if(list.classList.contains('sorting'))return;
+    // 제목과 맨 아래 입력 줄은 움직이지 않는다
+    const items=[...list.children].filter(n=>!n.matches('p')&&!n.classList.contains('last'));
+    drag=liftSort(box,items,e.clientY,()=>{
+      // 경계 위는 순서대로 도는 분할, 아래는 특수 루틴
+      const nodes=[...list.children], cut=nodes.findIndex(c=>c.classList.contains('border'));
+      const names=part=>part.map(c=>c.dataset.name).filter(Boolean);
+      persist({splits:names(nodes.slice(0,cut)),extras:names(nodes.slice(cut))});renderSplits()});
+    try{handle.setPointerCapture(e.pointerId)}catch(err){}};
+  handle.onpointermove=e=>drag?.move(e.clientY);
+  handle.onpointerup=handle.onpointercancel=()=>{drag?.drop();drag=null};
 }
 function splitRow(n){
   const box=el('div','item'), input=el('input');

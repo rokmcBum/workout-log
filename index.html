@@ -215,7 +215,11 @@ h1 .split-name,.divider .split-name,.tag,.set .w,.day.live i,.friend .info small
 .day-block.closed .divider{padding:8px 20px}
 .edit-day{padding:6px 0 6px 18px}
 /* 꾹 눌러 옮기는 종목 */
-.row.lifted{background:var(--sheet);box-shadow:var(--shade);border-radius:16px;position:relative;z-index:2;transform:scale(1.02)}
+.sorting>*{transition:transform .28s cubic-bezier(.32,.72,0,1),scale .22s cubic-bezier(.32,.72,0,1),box-shadow .22s,background-color .22s,border-radius .22s}
+.sorting>.lifted{transition:scale .22s cubic-bezier(.32,1.4,.5,1),box-shadow .22s,background-color .22s,border-radius .22s}
+.lifted,.dropping{position:relative;z-index:4}
+.lifted{background:var(--sheet);box-shadow:var(--shade);border-radius:18px;scale:1.03}
+#splits .item.lifted{background:var(--sheet)}
 /* 브랜드 로고: 배경 없이 그대로. 어두운 화면에서는 검은 부분만 희게 */
 .logo{height:17px;max-width:38px;object-fit:contain;flex:none;pointer-events:none}
 :root[data-theme=dark] .logo-hammer,:root[data-theme=dark] .logo-arsenal{filter:invert(1)}

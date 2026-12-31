@@ -243,9 +243,9 @@ function theirDay(d,entries,date,alwaysOpen){
   if(split){const tag=el('span','tag',split);paint(tag,theirColor(d,split));paint(sec,theirColor(d,split));info.append(' · ',tag)}
   if(alwaysOpen)divider.append(info);
   else divider.append(foldHead(sec,info,items.length,open,()=>{
-    friendOpened.has(date)?friendOpened.delete(date):friendOpened.add(date);const next=theirDay(d,entries,date);sec.replaceWith(next);reveal(next)}));
+    if(sec.dataset.busy)return;friendOpened.has(date)?friendOpened.delete(date):friendOpened.add(date);toggleFold(sec,open,()=>theirDay(d,entries,date))}));
   if(open)rows.append(...items.map(staticRow));
-  sec.append(divider,rows);return sec;
+  const body=el('div','day-body');body.append(rows);sec.append(divider,body);return sec;
 }
 // 기록은 내 기록 탭처럼 오래된 날이 위, 최근이 아래. 캘린더도 내 것과 같은 모양
 function renderFriendView(first){
