@@ -47,7 +47,7 @@ function nextSplit(date){
   const last=[...new Set(state.entries.map(e=>e.date))].filter(d=>d<date&&state.splits.includes(state.days[d])).sort().pop();
   return last?state.splits[(state.splits.indexOf(state.days[last])+1)%state.splits.length]:'';
 }
-const splitOf=date=>state.days[date]??(date===current()?nextSplit(date):'');
+const splitOf=date=>state.days[date]??(date===current()||date>today()?nextSplit(date):'');
 function setSplit(date,value){
   if(!persist({days:{...state.days,[date]:value}}))return;
   $('d'+date)?.refresh();updateTitle(date);
@@ -102,8 +102,14 @@ function current(){
   return t&&!state.done[t.date]&&Date.now()-t.at<4*3600e3?t.date:today();
 }
 const orderOf=e=>e.o??e.id;
+const filled=e=>e.sets?.some(s=>s.w||s.r);
+// 불러오기만 하고 아직 아무것도 안 적은 줄은 출석으로 치지 않는다
+const counts=e=>!e.ghost||filled(e);
+const working=date=>date===current()&&!state.done[date]&&state.entries.some(e=>e.date===date&&e.sets?.some(s=>s.r));
+const nextDay=date=>{const [y,m,d]=date.split('-').map(Number);return iso(new Date(y,m-1,d+1))};
+let planning=null;
 const entriesOf=date=>state.entries.filter(e=>e.date===date).sort((a,b)=>orderOf(a)-orderOf(b));
-const editable=date=>date===editing||(date===current()&&!state.done[date]);
+const editable=date=>date===editing||((date===current()||date>today())&&!state.done[date]);
 const previous=(name,date,id)=>name&&state.entries.filter(e=>e.name.trim()===name&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
 const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
 
@@ -158,6 +164,12 @@ function editRow(date,entry){
     w.inputMode='decimal';r.inputMode='numeric';
     w.setAttribute('aria-label',`${i+1}세트 무게`);r.setAttribute('aria-label',`${i+1}세트 개수`);
     w.value=entry?.sets[i]?.w??'';r.value=entry?.sets[i]?.r??'';
+    const old=entry?.ghost?.[i];
+    if(old){w.placeholder=old.w;r.placeholder=old.r;w.classList.add('ghost');r.classList.add('ghost')}
+    // 무게는 누르면 지난 값이 적히고, 개수는 비워서 새로 적는다
+    w.addEventListener('focus',()=>{if(old?.w&&!w.value){w.value=old.w;save();drawTools();setTimeout(()=>w.select(),0)}});
+    r.addEventListener('focus',()=>{if(old?.r)r.placeholder=''});
+    r.addEventListener('blur',()=>{if(old?.r)r.placeholder=old.r});
     if(!entry&&i===0){w.placeholder='kg';r.placeholder='회'}
     box.append(w,r);row.append(box);cells.push({w,r});
   }
@@ -170,10 +182,10 @@ function editRow(date,entry){
     if(id===null){
       if(row.isEmpty())return;
       const made={id:Math.max(Date.now(),...state.entries.map(e=>e.id+1)),date,...data};
-      const days=date===current()&&state.days[date]===undefined&&nextSplit(date)?{...state.days,[date]:nextSplit(date)}:state.days;
+      const days=(date===current()||date>today())&&state.days[date]===undefined&&nextSplit(date)?{...state.days,[date]:nextSplit(date)}:state.days;
       if(persist({entries:[...state.entries,made],touched,days}))row.dataset.id=id=made.id;
     }else persist({entries:state.entries.map(e=>e.id===id?{...e,...data}:e),touched});
-    sync();
+    sync();row.closest('.day-block')?.refresh();
   }
   function remove(){
     if(!row.isEmpty()&&!confirm(`'${fullName()||'이름 없는 운동'}' 줄을 삭제할까요?`))return;
@@ -192,7 +204,7 @@ function editRow(date,entry){
         b.append(text)});
     }
     const suggesting=items.length>0;
-    const p=!suggesting&&machine&&previous(fullName(),date,id), canFill=p&&!cells.some(c=>c.w.value||c.r.value);
+    const p=!suggesting&&machine&&!entry?.ghost&&previous(fullName(),date,id), canFill=p&&!cells.some(c=>c.w.value||c.r.value);
     if(canFill)tap('chip','지난 기록 채우기',()=>{cells.forEach((c,i)=>{c.w.value=p.sets[i]?.w??'';c.r.value=p.sets[i]?.r??''});save();drawTools()});
     if(!suggesting)tap('chip del','줄 삭제',remove);
     tools.classList.toggle('list',suggesting);
@@ -206,7 +218,7 @@ function editRow(date,entry){
   return row;
 }
 // 운동 종료 버튼은 기록이 하나라도 있어야 누를 수 있다
-function sync(){document.querySelectorAll('.finish').forEach(b=>b.disabled=!entriesOf(b.dataset.date).length)}
+function sync(){document.querySelectorAll('.finish').forEach(b=>b.disabled=!entriesOf(b.dataset.date).length||b.dataset.date>today())}
 
 // 펼쳐 둔 날짜. 운동 중인 날이 아니면 접혀 있는 게 기본이다
 const opened=new Set();
@@ -311,6 +323,54 @@ function foldHead(sec,info,count,open,toggle){
   head.append(el('s',open?'open':''));head.setAttribute('aria-expanded',open);
   sec.classList.toggle('closed',!open);return head;
 }
+// date보다 앞선, 같은 분할의 기록이 있는 날들 (최근 순)
+function pastDates(date){
+  const split=splitOf(date);
+  return [...new Set(state.entries.filter(e=>e.date<date&&filled(e)&&state.days[e.date]===split).map(e=>e.date))].sort().reverse().slice(0,5);
+}
+function notice(text){say(text);setTimeout(()=>say(''),2200)}
+function loadLast(date,from){
+  const split=splitOf(date);
+  // 불러온 뒤 아직 아무것도 안 적은 종목은 다른 날을 고르면 바꿔 준다
+  const kept=state.entries.filter(e=>!(e.date===date&&e.ghost&&!filled(e)));
+  const have=new Set(kept.filter(e=>e.date===date).map(e=>e.name));
+  let id=Math.max(Date.now(),...state.entries.map(e=>e.id+1));
+  const made=entriesOf(from).filter(e=>filled(e)&&!have.has(e.name)).map(e=>{const [brand,machine]=parts(e);
+    return {id:id++,date,name:e.name,brand,machine,sets:Array.from({length:5},()=>({w:'',r:''})),ghost:Array.from({length:5},(_,i)=>({w:e.sets[i]?.w??'',r:e.sets[i]?.r??''}))}});
+  if(!made.length){notice('이미 모두 불러왔습니다.');return}
+  if(persist({entries:[...kept,...made],days:{...state.days,[date]:split}})){renderDays();toBottomOr(date)}
+}
+// + 버튼: 톡 누르면 추가, 꾹 누르면 같은 분할의 지난 날들이 옆에 나온다
+function addButton(label_,tap,date,load){
+  const wrap=el('div','addwrap'), b=button('add round',null,()=>{});
+  b.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';b.setAttribute('aria-label',label_);
+  const menu=el('div','recall');menu.hidden=true;
+  let timer=null, held=false;
+  const stop=()=>clearTimeout(timer);
+  const outside=e=>{if(!wrap.contains(e.target))close()};
+  const close=()=>{menu.hidden=true;document.removeEventListener('pointerdown',outside,true)};
+  const show=()=>{
+    const split=splitOf(date), dates=split?pastDates(date):[];
+    if(!split)return notice('분할을 먼저 선택해 주세요.');
+    if(!dates.length)return notice(`불러올 저번 ${split} 기록이 없습니다.`);
+    menu.replaceChildren(...dates.map((from,i)=>{
+      const item=button('',null,()=>{close();load(from)});
+      item.append(el('span','',i?label(from):'저번 운동 불러오기'));
+      if(!i)item.append(el('small','',label(from)));
+      return item;
+    }));
+    menu.classList.remove('up');menu.hidden=false;menu.scrollTop=0;
+    // 아래 탭 바에 가리면 위로 펼친다
+    menu.classList.toggle('up',menu.getBoundingClientRect().bottom>innerHeight-96);
+    document.addEventListener('pointerdown',outside,true);navigator.vibrate?.(10);
+  };
+  b.onpointerdown=e=>{e.preventDefault();held=false;stop();timer=setTimeout(()=>{held=true;show()},450)};
+  b.onpointerup=b.onpointerleave=b.onpointercancel=stop;
+  b.oncontextmenu=e=>e.preventDefault();
+  b.onclick=()=>{if(held){held=false;return}close();tap()};
+  menu.onmousedown=e=>e.preventDefault();
+  wrap.append(menu,b);return wrap;
+}
 function dayBlock(date){
   const sec=el('div','day-block'), divider=el('div','divider'), body=el('div','day-body'), rows=el('div'), items=entriesOf(date);
   sec.id='d'+date;
@@ -320,9 +380,10 @@ function dayBlock(date){
     const split=splitOf(date);
     paint(sec,split?colorOf(split):null);
     info.replaceChildren(dayLabel(date));
-    if(canEdit){splitLabel(pick,date);info.append(pick)}
+    if(canEdit){splitLabel(pick,date);info.append(pick);if(working(date))info.append(el('span','now','운동중'))}
     else if(split){const tag=el('span','tag',split);paint(tag,colorOf(split));info.append(' · ',tag)}
-    if(state.done[date]&&!canEdit)info.append(' · 완료');
+    if(!canEdit){if(working(date))info.append(' 운동중');else if(state.done[date])info.append(' 운동 종료')}
+    if(date>today())info.append(el('span','plan','미리 작성'));
   };
   sec.refresh();body.append(rows);sec.append(divider,body);
   if(canEdit){
@@ -330,21 +391,23 @@ function dayBlock(date){
     rows.append(...items.map(e=>sortable(editRow(date,e))));
     if(!items.length)rows.append(sortable(editRow(date)));
     const actions=el('div','actions'), isCurrent=date===current();
-    const add=button('add round',null,()=>{
+    const add=addButton('운동 추가',()=>{
       const last=rows.lastElementChild;
       const row=last?.isEmpty?.()?last:sortable(editRow(date));if(row!==last)rows.append(row);
-      row.querySelector('.brand').click()});
-    add.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';add.setAttribute('aria-label','운동 추가');
+      row.querySelector('.brand').click()},date,from=>loadLast(date,from));
     const finish=button('finish round',null,()=>{
       document.activeElement.blur();
-      if(sec.dataset.busy||!persist({done:{...state.done,[date]:true}}))return;
+      if(sec.dataset.busy)return;
+      // 불러온 뒤 손대지 않은 종목은 남기지 않는다
+      const kept=state.entries.filter(e=>e.date!==date||counts(e)).map(e=>{if(e.date!==date||!e.ghost)return e;const {ghost,...rest}=e;return rest});
+      if(!persist({entries:kept,done:{...state.done,[date]:true}}))return;
       // 펼쳐 있던 날짜가 모두 부드럽게 접힌 다음 새로 그린다
       sec.dataset.busy=1;
       Promise.all([...$('days').querySelectorAll('.day-body,.actions')].filter(n=>n.offsetHeight).map(n=>slide(n,false)))
         .then(()=>{editing=null;opened.clear();renderDays();toBottom()})});
     finish.innerHTML='<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg>';finish.setAttribute('aria-label',isCurrent?'운동 종료':'수정 완료');
-    add.onpointerdown=finish.onpointerdown=e=>e.preventDefault();
-    finish.dataset.date=date;finish.disabled=!items.length;
+    finish.onpointerdown=e=>e.preventDefault();
+    finish.dataset.date=date;finish.disabled=!items.length||date>today();
     actions.append(add,finish);body.append(actions);
   }else{
     divider.append(foldHead(sec,info,items.length,open,()=>{
@@ -357,7 +420,7 @@ function dayBlock(date){
   return sec;
 }
 function allDates(){
-  return [...new Set([current(),editing,...Object.keys(state.days).filter(d=>state.days[d]),...state.entries.map(e=>e.date)].filter(Boolean))].sort();
+  return [...new Set([current(),editing,planning,...Object.keys(state.days).filter(d=>state.days[d]),...state.entries.map(e=>e.date)].filter(Boolean))].sort();
 }
 // 오래된 날짜가 위, 최근 날짜가 아래
 function renderDays(){
@@ -365,6 +428,14 @@ function renderDays(){
   const all=allDates(), from=Math.max(0,Math.min(all.length-shown,editing?all.indexOf(editing):all.length));
   $('older').hidden=!from;
   $('days').replaceChildren(...all.slice(from).map(dayBlock));
+  // 오늘(이후)까지 끝났으면 다음 날 것을 미리 적을 수 있다
+  const end=all.at(-1);
+  if(end>=today()&&state.done[end]&&!editable(end)){
+    const next=nextDay(end), start=()=>{planning=next;renderDays();toBottom()};
+    const more=el('div','actions next');
+    more.append(addButton(label(next)+' 운동 추가',()=>{start();$('d'+next)?.querySelector('.brand')?.click()},next,from=>{start();loadLast(next,from)}),el('small','',label(next)+' 운동 추가'));
+    $('days').append(more);
+  }
   document.querySelectorAll('textarea').forEach(fit);
   updateTitle();
 }
@@ -375,7 +446,7 @@ function toDate(date){const s=$('d'+date);if(s)$('logScroll').scrollTop+=s.getBo
 function toBottomOr(date){date===allDates().at(-1)?toBottom():toDate(date)}
 // 큰 제목: 맨 아래에서는 가장 최근 날짜, 위로 올리면 화면 위쪽에 걸린 날짜
 function updateTitle(forced){
-  const blocks=[...$('days').children];if(!blocks.length)return;
+  const blocks=[...$('days').querySelectorAll('.day-block')];if(!blocks.length)return;
   let block=blocks[0];
   for(const b of blocks){if(b.getBoundingClientRect().top<=headerHeight()+24)block=b}
   if(atBottom())block=blocks.at(-1);
@@ -423,7 +494,7 @@ function monthBlocks(year,has,color,live,onDay){
 }
 function renderCal(){
   $('calTitle').textContent=`${calYear}년`;
-  const has=new Set(state.entries.map(e=>e.date));
+  const has=new Set(state.entries.filter(e=>counts(e)&&e.date<=today()).map(e=>e.date));
   $('months').replaceChildren(...monthBlocks(calYear,has,s=>colorOf(state.days[s]),s=>s===current()&&!state.done[s],showDay));
   $('legend').replaceChildren(...legendNodes(allSplits(),colorOf));
 }
