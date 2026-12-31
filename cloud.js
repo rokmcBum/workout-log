@@ -510,37 +510,45 @@ function nextRankBrand(step){
   $('friendBody').animate?.([{transform:`translateX(${step*48}px)`,opacity:.2},{transform:'none',opacity:1}],{duration:220,easing:'ease-out'});
 }
 let pull=null;
-fstack.addEventListener('pointerdown',e=>{
+function startPull(x,y,target){
   pull=null;
-  if(!fstack.classList.contains('ranking')||!fopen||!e.isPrimary||e.button)return;
-  const edge=e.clientX-fstack.getBoundingClientRect().left<32;
-  if(!edge&&e.target.closest('#rankTabs,#rankSides'))return;
-  pull={x:e.clientX,y:e.clientY,t:e.timeStamp,edge,axis:null};
-});
-addEventListener('pointermove',e=>{
+  if(!fstack.classList.contains('ranking')||!fopen)return;
+  const edge=x-fstack.getBoundingClientRect().left<32;
+  if(!edge&&target.closest('#rankTabs,#rankSides'))return;
+  pull={x,y,lastX:x,t:performance.now(),edge,axis:null};
+}
+function movePull(x,y,e){
   if(!pull)return;
-  const dx=e.clientX-pull.x, dy=e.clientY-pull.y;
+  const dx=x-pull.x, dy=y-pull.y;pull.lastX=x;
   if(!pull.axis){
+    // 왼쪽 끝에서 옆으로 움직이기 시작하면 화면이 함께 밀리지 않게 바로 붙잡는다
+    if(pull.edge&&dx>0&&dx>Math.abs(dy)&&e.cancelable)e.preventDefault();
     if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
     pull.axis=Math.abs(dx)>Math.abs(dy)*1.2?'x':'y';
     if(pull.axis==='y'){pull=null;return}
-    if(pull.edge&&dx>0){pull.back=true;fmoving=true;fstack.style.scrollSnapType='none'}
+    if(pull.edge&&dx>0){pull.back=true;fmoving=true;cancelAnimationFrame(gliding)}
   }
-  if(pull.back){e.preventDefault();fstack.scrollLeft=fdepth*fstack.clientWidth-Math.max(0,dx)}
-});
-function endPull(e,cancelled){
+  if(e.cancelable)e.preventDefault();
+  if(pull.back)fstack.scrollLeft=fdepth*fstack.clientWidth-Math.max(0,dx);
+}
+function endPull(cancelled){
   const p=pull;pull=null;if(!p||p.axis!=='x')return;
-  const dx=e.clientX-p.x;
+  const dx=p.lastX-p.x;
   if(p.back){
-    const go=!cancelled&&(dx>fstack.clientWidth*.35||dx>40&&dx/(e.timeStamp-p.t)>.45);
+    const go=!cancelled&&(dx>fstack.clientWidth*.35||dx>40&&dx/(performance.now()-p.t)>.45);
     if(!go){fmoving=true;slideTo(fstack,fdepth)}else if(fdepth===2)$('rankBack').click();else friendHome();
-    setTimeout(()=>fstack.style.scrollSnapType='',450);
   }else if(!cancelled&&fdepth===1&&Math.abs(dx)>50)nextRankBrand(dx<0?1:-1);
-  // 밀고 난 손가락을 뗀 자리의 항목이 눌리지 않게 한 번 막는다
+  // 밀고 난 손가락을 뗀 자리의 항목이 눌리지 않게 한 번 막는다. 위에서 누른 '뒤로' 단추까지 막지 않도록 마지막에
   const stop=c=>{c.stopPropagation();c.preventDefault()};addEventListener('click',stop,{capture:true,once:true});setTimeout(()=>removeEventListener('click',stop,true),50);
 }
-addEventListener('pointerup',e=>endPull(e));
-addEventListener('pointercancel',e=>endPull(e,true));
+fstack.addEventListener('touchstart',e=>{if(e.touches.length>1){pull=null;return}const t=e.touches[0];startPull(t.clientX,t.clientY,e.target)},{passive:true});
+fstack.addEventListener('touchmove',e=>{const t=e.touches[0];movePull(t.clientX,t.clientY,e)},{passive:false});
+fstack.addEventListener('touchend',()=>endPull());
+fstack.addEventListener('touchcancel',()=>endPull(true));
+// 컴퓨터에서는 마우스로 끌어서 같은 동작
+fstack.addEventListener('mousedown',e=>{if(!e.button)startPull(e.clientX,e.clientY,e.target)});
+addEventListener('mousemove',e=>{if(e.buttons)movePull(e.clientX,e.clientY,e)});
+addEventListener('mouseup',()=>endPull());
 
 // ── 안드로이드 뒤로 가기: 앱을 끄지 않고 한 단계씩 되돌아간다 ──
 function goBack(){

@@ -697,7 +697,19 @@ const PAGE_NAMES={splitPage:'운동 분할',brandPage:'브랜드 목록',backupP
 const PARENT={machinePage:'brandPage'};
 // 설정 하위 화면은 옆에 붙여 두고 스크롤로 오간다. 손가락으로 밀면 그대로 뒤로 간다
 const stack=$('stack');let depth=0, moving=null;
-const slideTo=(box,i,instant)=>box.scrollTo({left:i*box.clientWidth,behavior:instant?'instant':'smooth'});
+// 순위 화면은 가로 스크롤을 꺼 두어서, 움직임을 한 장면씩 직접 그린다
+let gliding=0;
+function glide(box,left){
+  cancelAnimationFrame(gliding);
+  const from=box.scrollLeft, began=performance.now();
+  const step=now=>{const p=Math.min(1,Math.max(0,(now-began)/260));box.scrollLeft=from+(left-from)*(1-(1-p)**3);if(p<1)gliding=requestAnimationFrame(step)};
+  gliding=requestAnimationFrame(step);
+}
+const slideTo=(box,i,instant)=>{
+  if(!instant&&box.classList.contains('ranking'))return glide(box,i*box.clientWidth);
+  if(box.id==='fstack')cancelAnimationFrame(gliding);
+  box.scrollTo({left:i*box.clientWidth,behavior:instant?'instant':'smooth'});
+};
 function showPage(id){
   document.activeElement.blur();page=id;
   if(!id){depth=0;moving=0;slideTo(stack,0);if(!stack.scrollLeft)settle(0);return}
