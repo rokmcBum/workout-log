@@ -132,7 +132,7 @@ function renderFriends(note){
   const list=el('div');
   const draw=()=>drawList(list);
   const rank=button('rank-menu',null,openRank), cup=el('span','cup');cup.innerHTML='<svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg>';
-  const words=el('span');words.append(el('b','','순위'),el('small','','종목별 최고 무게 겨루기'));rank.append(cup,words,el('em','','›'));
+  const words=el('span');words.append(el('b','','순위'));rank.append(cup,words,el('em','','›'));
   box.replaceChildren(header(who,iconButton('round','add','친구 추가',addSheet)),...(note?[el('p','note',note)]:[]),pushBanner(),rank,list);
   if(people.length)draw();else list.append(el('p','note','불러오는 중…'));
   loadFriends().then(all=>{if(turn!==drawn)return;people=all;draw();checkUnread();openPending()})
@@ -257,7 +257,7 @@ function renderRankDetail(){
   const rows=bests(rankBrand,rankName,rankSide).map(x=>{const line=el('div','rank-row'+(x.me?' me-row':''));
     const who=el('span','who-name',x.nickname);who.append(el('small','',label(x.date)));
     line.append(el('i','medal m'+x.rank,x.rank),avatar(x),who,record(x));return line});
-  withBadge($('rankTitle'),rankName);$('rankSub').textContent=rankBrand;
+  withBadge($('rankTitle'),rankName);brandContent($('rankSub'),rankBrand);
   $('rankBody').replaceChildren(...(rows.length?rows:[el('p','note','아직 기록이 없습니다.')]));
 }
 function openRankDetail(name){
@@ -499,3 +499,22 @@ addEventListener('resize',()=>slideTo(fstack,fopen?1:0,true));
 setInterval(()=>{if(!document.hidden&&tabId==='friends')checkUnread()},20000);
 renderFriends();checkUnread();if(pending)tab('friends');
 if(cloud?.dirty)upload();
+
+// ── 안드로이드 뒤로 가기: 앱을 끄지 않고 한 단계씩 되돌아간다 ──
+function goBack(){
+  if($('sheet').open){$('sheet').close();return true}
+  if(document.querySelector('.recall:not([hidden])')){document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return true}
+  if(talk){closeChat();return true}
+  if(tabId==='friends'&&fopen){if(fdepth===2)$('rankBack').click();else friendHome();return true}
+  if(tabId==='set'&&depth){if(depth===2)$('back2').click();else showPage(null);return true}
+  if(tabId==='log'&&editing&&editing!==today()){editing=null;renderDays();return true}
+  if(tabId!=='log'){tab('log');return true}
+  return false;
+}
+if(/Android/i.test(navigator.userAgent)){
+  // 화면을 한 번 누른 뒤에 기록을 하나 쌓아 둔다. 누르기 전에 쌓으면 크롬이 건너뛴다
+  const arm=()=>{if(history.state?.sbl!=='guard')history.pushState({sbl:'guard'},'')};
+  history.replaceState({sbl:'base'},'');
+  addEventListener('pointerup',arm,true);
+  addEventListener('popstate',()=>{if(history.state?.sbl==='guard')return;if(goBack())arm();else history.back()});
+}
