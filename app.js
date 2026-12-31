@@ -779,7 +779,8 @@ function tab(id){
   else if(id==='cal'){calYear=new Date().getFullYear();showCal()}
   else if(id==='friends'){if(again)window.friendHome?.()}
   else if(again&&depth)showPage(null);
-  heading=i;slideTo(pager,i);
+  // 손으로 넘기지 않는 화면이라 바로 옮긴다 (아이폰에서는 부드러운 이동이 멈춰 버리는 일이 있다)
+  heading=i;slideTo(pager,i,true);
   if(Math.abs(pager.scrollLeft-i*pager.clientWidth)<1){heading=null;movePill(i)}
 }
 pager.addEventListener('scroll',e=>{
