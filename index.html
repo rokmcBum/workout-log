@@ -323,19 +323,19 @@ dialog{box-shadow:0 -8px 60px rgba(0,0,0,.32),0 0 0 .5px var(--line),inset 0 0 0
 .tools.list button{flex:none}
 .tools.list button::after{content:none}
 /* 순위 */
-.rank-menu{display:flex;align-items:center;gap:14px;width:calc(100% - 32px);margin:6px 16px 0;padding:12px 18px 12px 14px;border-radius:24px;background:var(--fill);color:var(--text);text-align:left}
-.rank-menu .cup{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#ffb800;color:#fff;flex:none}
-.rank-menu>span:nth-child(2){flex:1;display:flex;flex-direction:column}
+.rank-menu{display:flex;align-items:center;gap:14px;width:100%;min-height:58px;padding:0 18px 0 20px;border-radius:0;border-top:.5px solid var(--line);border-bottom:8px solid var(--fill);background:none;color:var(--text);text-align:left}
+.rank-menu .cup{display:grid;place-items:center;flex:none}
+.rank-menu>span:nth-child(2){flex:1;font-size:20px;letter-spacing:-.4px}
 .rank-menu small,.rank-item small,.rank-row small{display:block;font-size:13px;color:var(--sub);font-weight:500}
 .rank-menu em{font-style:normal;color:var(--sub);font-size:26px}
 #rankTabs{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:4px 16px 12px;scrollbar-width:none;border-bottom:.5px solid var(--line)}
 #rankTabs button{flex:none;padding:9px 14px;border-radius:99px;background:var(--fill);color:var(--text);font-size:14px;font-weight:600}
 #rankTabs button.on{box-shadow:inset 0 0 0 2px var(--text)}
-#rankTabs .logo{height:16px;max-width:30px;width:auto}
-#rankTabs .logo-icon{width:20px}
-#rankTabs .logo.logo-person{height:24px;margin-block:-4px}
-#rankTabs .logo.logo-nautilus{height:21px;margin-block:-3px}
-#rankTabs .logo.logo-arsenal{height:24px;margin-block:-4px}
+#rankTabs .logo,#rankSub .logo{height:16px;max-width:30px;width:auto}
+#rankTabs .logo-icon,#rankSub .logo-icon{width:20px}
+#rankTabs .logo.logo-person,#rankSub .logo.logo-person{height:24px;margin-block:-4px}
+#rankTabs .logo.logo-nautilus,#rankSub .logo.logo-nautilus{height:21px;margin-block:-3px}
+#rankTabs .logo.logo-arsenal,#rankSub .logo.logo-arsenal{height:24px;margin-block:-4px}
 .rank-item{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px 12px 20px;min-height:66px;color:var(--text);text-align:left;border-bottom:.5px solid var(--line)}
 .rank-item b{flex:1;min-width:0;font-size:17px}
 .rank-item .first{display:flex;flex-direction:column;align-items:flex-end;text-align:right;max-width:48%}
@@ -346,6 +346,7 @@ dialog{box-shadow:0 -8px 60px rgba(0,0,0,.32),0 0 0 .5px var(--line),inset 0 0 0
 #rankTitle .verified svg{width:12px;height:12px}
 #rankSub{margin:0;padding:0 20px 12px;font-size:14px;font-weight:600;color:var(--sub)}
 #rankView header{border-bottom:.5px solid var(--line)}
+#rankSub{display:flex;align-items:center;gap:6px;min-height:24px}
 #rankSides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 16px 14px}
 #rankSides button{display:flex;align-items:center;justify-content:center;gap:7px;height:40px;padding:0;border-radius:99px;background:var(--fill);color:var(--text);font-weight:700;font-size:15px}
 #rankSides button.on{background:var(--fill);color:var(--text);box-shadow:inset 0 0 0 2px var(--text)}
