@@ -9,18 +9,95 @@ const button=(cls,text,fn)=>{const b=el('button',cls,text);b.type='button';b.onc
 
 let state={entries:[],splits:['푸쉬','풀','레그'],extras:[],arsenal:false,days:{},done:{},touched:null,catalog:null,colors:{}}, broken=false;
 try{const raw=localStorage.getItem(KEY);if(raw)state={...state,...JSON.parse(raw)}}catch(e){broken=true}
-const BRANDS=['Gym80','Hammer Strength','Life Fitness','Technogym','Cybex','Nautilus','Panatta','Arsenal Strength','Matrix','Newtech','프리웨이트'];
+// 이 순서가 브랜드 선택, 설정의 브랜드 목록, 순위에 똑같이 쓰인다
+const BRANDS=['프리웨이트','덤벨','바벨','Gym80','Hammer','Nautilus','Technogym','Panatta','Arsenal','Cybex','Life Fitness','Newtech','Matrix'];
+// 'Strength'는 떼고 쓴다. 예전 기록과 친구가 올린 기록의 긴 이름도 짧게 보여준다
+const shortName=s=>String(s??'').replace(/^(hammer|arsenal|해머|아스날|아스널)\s*(strength|스트렝스|스트랭스)(?=\s|$)/i,(m,a)=>/hammer/i.test(a)?'Hammer':/arsenal/i.test(a)?'Arsenal':a);
+function shortenBrands(){
+  state.entries=state.entries.map(e=>({...e,name:shortName(e.name),...(e.brand!=null?{brand:shortName(e.brand)}:{})}));
+  if(!state.catalog)return;
+  const next={};
+  for(const [brand,list] of Object.entries(state.catalog)){const key=shortName(brand);next[key]=[...new Set([...(next[key]??[]),...list])]}
+  state.catalog=next;
+}
+shortenBrands();
+const brandOrder=()=>{const at=b=>{const i=BRANDS.indexOf(brandKey(b));return i<0?BRANDS.length:i};return Object.keys(state.catalog).sort((a,b)=>at(a)-at(b))};
+const FREE=['프리웨이트','덤벨','바벨'];
+// 유니버설 종목: 모두가 같은 이름으로 적어 순위를 겨루는 종목. 뒤의 *는 한쪽/양쪽을 나누는 종목
+const LISTS={
+  '프리웨이트':['Pull Ups','Push Ups','Muscle Ups','Dips','Hanging Leg Raise','Burpee'],
+  '덤벨':['Bench Press','Incline Bench Press','Row*','Chest Supported Row*','Shrug','Seated Shoulder Press','Side Lateral Raise*','Bicep Curl*'],
+  '바벨':['Bench Press','Incline Bench Press','Row','Deadlift','Shrug','OHP','Seated Shoulder Press','Squat','Bicep Curl'],
+  'Gym80':['Chest Press','Inner Chest Press','Neck Press','Low Row*','Lateral Row*','Pullover','Cable Arm Pulldown','Cable Tricep Straight Pushdown','Cable Tricep V Pushdown','Cable Tricep Overhead V Pushdown','Cable Lat Pulldown*','Leg Press*','Hack Squat','Leg Extension','Seated Leg Curl'],
+  'Hammer':['ISO Chest Press','ISO Incline Chest Press','ISO Decline Chest Press','ISO Wide Chest Press','ISO Super Incline','ISO DY Row*','ISO Low Row*','ISO Wide Lat Pulldown*','ISO Lateral Row*','ISO High Row*','ISO Front Row*','ISO Dips','ISO Bench Press','ISO Shoulder Press','ISO Pullover','ISO Crunch','Leg Press*','Squat Press*','Pendulum Squat',
+    'MTS Chest Press','MTS Incline Chest Press','MTS Decline Chest Press','MTS Front Pulldown*','MTS High Row*','MTS DY Row*','MTS Shoulder Press','MTS Leg Extension*','MTS Leg Curl*',
+    'Select Chest Press','Select Fly','Select Rear Delt','Select Lat Pulldown','Select Seated Row*','Select Shoulder Press','Select Side Lateral Raise*','Select Bicep Curl*','Select Tricep Extension*','Select Leg Extension*','Select Lying Leg Curl','Select Seated Leg Curl','Select Seated Leg Press*','Select Hip Adduction','Select Hip Abduction'],
+  'Nautilus':['Leverage Chest Press','Leverage Incline Chest Press','Leverage Decline Chest Press','Leverage Shoulder Press','Leverage Wide Lat Pulldown*','Leverage Low Row*','Leverage High Row*','Leverage Leg Press*','Impact Shoulder Press','Impact Chest Press','Impact Fly','Impact Rear Delt','Impact Leg Press*','Impact Leg Extension'],
+  'Technogym':['Chest Press','Lat Pulldown','Hip Adduction','Hip Abduction','Leg Extension','Lying Leg Curl','Bicep Curl*'],
+  'Panatta':['Lateral Row*','Circular Lat Pulldown*','Lat Convergent*','High Row*','Pullover','Row*','Super Squat','Pendulum Squat','Hack Squat','Vertical Squat','Leg Press*','Horizontal Chest Press'],
+  'Arsenal':['Shoulder Press']};
+const UNIVERSAL=Object.fromEntries(Object.entries(LISTS).map(([b,list])=>[b,list.map(n=>n.replace('*',''))]));
+const SIDED=new Set(Object.entries(LISTS).flatMap(([b,list])=>list.filter(n=>n.endsWith('*')).map(n=>b+'|'+n.slice(0,-1))));
+const norm=s=>String(s??'').toLowerCase().replace(/\s/g,'');
+// 한글이나 예전 이름으로 적은 것도 같은 종목으로 본다
+const ALIAS={'체스트프레스':'Chest Press','인클라인체스트프레스':'Incline Chest Press','숄더프레스':'Shoulder Press','랫풀다운':'Lat Pulldown','레그프레스':'Leg Press','핵스쿼트':'Hack Squat','레그익스텐션':'Leg Extension',
+  '벤치프레스':'Bench Press','덤벨프레스':'Bench Press','dumbbellpress':'Bench Press','인클라인벤치프레스':'Incline Bench Press','인클라인덤벨프레스':'Incline Bench Press','inclinedumbbellpress':'Incline Bench Press',
+  '오버헤드프레스':'OHP','overheadpress':'OHP','스쿼트':'Squat','데드리프트':'Deadlift','바벨로우':'Row','barbellrow':'Row','덤벨로우':'Row','dumbbellrow':'Row',
+  '바벨컬':'Bicep Curl','barbellcurl':'Bicep Curl','덤벨컬':'Bicep Curl','dumbbellcurl':'Bicep Curl','덤벨숄더프레스':'Seated Shoulder Press','dumbbellshoulderpress':'Seated Shoulder Press','사이드레터럴레이즈':'Side Lateral Raise','슈러그':'Shrug',
+  '풀업':'Pull Ups','pullup':'Pull Ups','푸쉬업':'Push Ups','푸시업':'Push Ups','pushup':'Push Ups','머슬업':'Muscle Ups','muscleup':'Muscle Ups','딥스':'Dips','버피':'Burpee','행잉레그레이즈':'Hanging Leg Raise'};
+// 예전에 '프리웨이트'에 적던 바벨·덤벨 종목은 그쪽 종목으로 본다
+const MOVED={'벤치프레스':'바벨','benchpress':'바벨','스쿼트':'바벨','squat':'바벨','데드리프트':'바벨','deadlift':'바벨','바벨로우':'바벨','barbellrow':'바벨','덤벨컬':'덤벨','dumbbellcurl':'덤벨'};
 const MACHINES=['Chest Press','Shoulder Press','Lat Pulldown','Seated Row','Leg Press','Leg Extension','Leg Curl'];
-const freshCatalog=()=>Object.fromEntries(BRANDS.map(b=>[b,b==='프리웨이트'?['벤치프레스','스쿼트','데드리프트','바벨 로우','덤벨 컬']:[...MACHINES]]));
+const freshCatalog=()=>Object.fromEntries(BRANDS.map(b=>[b,UNIVERSAL[b]?[]:[...MACHINES]]));
 state.catalog??=freshCatalog();
 // 새로 생긴 브랜드는 이미 쓰던 목록에도 한 번만 넣는다
-if(!state.arsenal){if(!Object.keys(state.catalog).some(b=>/arsenal|아스날|아스널/i.test(b)))state.catalog={...state.catalog,'Arsenal Strength':[...MACHINES]};state.arsenal=true}
+if(!state.arsenal){if(!Object.keys(state.catalog).some(b=>/arsenal|아스날|아스널/i.test(b)))state.catalog={...state.catalog,'Arsenal':[]};state.arsenal=true}
+if(!state.free){state.catalog={...state.catalog,'덤벨':state.catalog['덤벨']??[],'바벨':state.catalog['바벨']??[]};state.free=true}
+const ICONS={person:'<g style="fill:currentColor;stroke:none"><path transform="translate(12 0) scale(.1)" d="M0 0C7 0 11.5 4.5 11.5 12C11.5 14 11.4 15 11.2 16C13.6 15.6 13.4 22 10.6 23C9.8 27 8.4 30 7.2 32C7.2 35 7.4 37 8 39C11 43 17 44.5 23 46C29 48 31.5 53 32 60C32.5 68 34.5 74 35.5 82C36 88 36.8 93 38.5 99C41 107 42 113 43 121C46 123 49 128 52 134C53 136 51 137.5 49.5 136L46.5 132C47.5 137 49 142 49.5 147C49.8 149.5 47.2 150 46.6 147.5L44.5 139C44.8 144 45.3 149 45 153C44.8 155.5 42.3 155.5 42.2 153L41.3 141C40.8 145 40.5 149 39.7 152C39 154.5 36.7 154 36.9 151.5C37.2 147 36.5 140 36 135C35.5 130 36 126 36.5 122C33.5 114 32 108 30 101C27.5 94 25 88 24 80C23 75 21.5 71 20 68C19 76 16.5 86 15.5 95C15 102 18.5 112 19.5 122C21 138 19 154 16.5 170C15.8 175 16.3 180 17.5 186C19 196 15 210 12.5 222C12 227 13 230 16 233.5C19 237 17 240 12 240C8 240 4.5 239.5 4.5 236C4.5 232 6 229 5.8 224C6 212 3.5 198 3.8 188C4 182 5 179 4.8 173C4 158 1.5 140 0 126C-1.5 140 -4 158 -4.8 173C-5 179 -4 182 -3.8 188C-3.5 198 -6 212 -5.8 224C-6 229 -4.5 232 -4.5 236C-4.5 239.5 -8 240 -12 240C-17 240 -19 237 -16 233.5C-13 230 -12 227 -12.5 222C-15 210 -19 196 -17.5 186C-16.3 180 -15.8 175 -16.5 170C-19 154 -21 138 -19.5 122C-18.5 112 -15 102 -15.5 95C-16.5 86 -19 76 -20 68C-21.5 71 -23 75 -24 80C-25 88 -27.5 94 -30 101C-32 108 -33.5 114 -36.5 122C-36 126 -35.5 130 -36 135C-36.5 140 -37.2 147 -36.9 151.5C-36.7 154 -39 154.5 -39.7 152C-40.5 149 -40.8 145 -41.3 141L-42.2 153C-42.3 155.5 -44.8 155.5 -45 153C-45.3 149 -44.8 144 -44.5 139L-46.6 147.5C-47.2 150 -49.8 149.5 -49.5 147C-49 142 -47.5 137 -46.5 132L-49.5 136C-51 137.5 -53 136 -52 134C-49 128 -46 123 -43 121C-42 113 -41 107 -38.5 99C-36.8 93 -36 88 -35.5 82C-34.5 74 -32.5 68 -32 60C-31.5 53 -29 48 -23 46C-17 44.5 -11 43 -8 39C-7.4 37 -7.2 35 -7.2 32C-8.4 30 -9.8 27 -10.6 23C-13.4 22 -13.6 15.6 -11.2 16C-11.4 15 -11.5 14 -11.5 12C-11.5 4.5 -7 0 0 0z"/></g>',dumbbell:'<path d="M8 12h8"/><rect x="1.500" y="5.500" width="6.500" height="13" rx="2" style="fill:currentColor;stroke:none"/><rect x="16" y="5.500" width="6.500" height="13" rx="2" style="fill:currentColor;stroke:none"/>',barbell:'<path d="M1 12h22M5 5v14M8 8v8M16 8v8M19 5v14"/>'};
 // 브랜드 이름으로 로고를 찾는다. 직접 적은 한글 이름도 알아본다
-const LOGOS=[[/gym ?80|짐 ?80/i,'gym80'],[/hammer|해머/i,'hammer'],[/techno ?gym|테크노/i,'technogym'],[/nautilus|노틸/i,'nautilus'],[/panatta|파나타/i,'panatta'],[/arsenal|아스날|아스널/i,'arsenal']];
+const LOGOS=[[/gym ?80|짐 ?80/i,'gym80'],[/hammer|해머/i,'hammer'],[/techno ?gym|테크노/i,'technogym'],[/nautilus|노틸/i,'nautilus'],[/panatta|파나타/i,'panatta'],[/arsenal|아스날|아스널/i,'arsenal'],[/^(덤벨|dumbbells?)$/i,'dumbbell'],[/^(바벨|barbell)$/i,'barbell'],[/^프리 ?웨이트$/,'person']];
+const LOGO_BRAND={gym80:'Gym80',hammer:'Hammer',technogym:'Technogym',nautilus:'Nautilus',panatta:'Panatta',arsenal:'Arsenal',dumbbell:'덤벨',barbell:'바벨',person:'프리웨이트'};
+const brandKey=brand=>BRANDS.find(b=>norm(b)===norm(brand))??LOGO_BRAND[LOGOS.find(([re])=>re.test(brand??''))?.[1]];
+// 유니버설 종목이면 {brand,name}, 아니면 null
+function universal(brand,machine){
+  let b=brandKey(brand), n=norm(machine);if(!b||!n)return null;
+  if(b==='프리웨이트'&&MOVED[n])b=MOVED[n];
+  if(ALIAS[n])n=norm(ALIAS[n]);
+  const name=UNIVERSAL[b]?.find(x=>norm(x)===n);
+  return name?{brand:b,name}:null;
+}
+// 유니버설 목록이 있는 브랜드에서, 기록한 적 없는 예전 기본 종목은 한 번만 치운다
+if(!state.uni2){
+  const OLD=[...MACHINES,'벤치프레스','스쿼트','데드리프트','바벨 로우','덤벨 컬'];
+  const used=new Set(state.entries.map(e=>norm(e.name)));
+  state.catalog=Object.fromEntries(Object.entries(state.catalog).map(([b,list])=>[b,UNIVERSAL[brandKey(b)]?list.filter(m=>!OLD.includes(m)||used.has(norm(b+m))):list]));
+  state.uni2=true;
+}
+function badge(){const b=el('b','verified');b.setAttribute('aria-label','유니버설 종목');b.innerHTML='<svg viewBox="0 0 24 24"><path d="M6.500 12.500l3.700 3.700L17.500 8.500"/></svg>';return b}
+function withBadge(node,text){
+  const at=text.lastIndexOf(' ')+1, tail=el('span','tail',text.slice(at));tail.append(badge());
+  node.replaceChildren(text.slice(0,at),tail);return node;
+}
+// 기본은 양쪽이고, 한쪽일 때만 side:1 로 적는다
+const sideKind=(brand,machine)=>{const u=universal(brand,machine);return u&&SIDED.has(u.brand+'|'+u.name)?/leg|squat/i.test(u.name)?'leg':'arm':undefined};
+const sideOf=e=>e?.side===1&&sideKind(...parts(e))?1:2;
+const SIDE_NAME={arm:{1:'원암',2:'투암'},leg:{1:'원레그',2:'투레그'}};
+function sideIcon(kind,side){
+  // 오른쪽 팔·다리 하나를 그리고, 둘일 때는 좌우로 뒤집어 하나 더 그린다
+  const one=`<path d="${kind==='arm'
+    ?'M0 13C1.500 9.600 5 8.800 7.400 11.600L7.600 7.200 5.600 7C4.400 6.800 4 5.800 4.500 4.700L5.800 2C6.400.900 8 .600 9.300 1.200 10.400 1.700 10.600 2.700 10.700 4L11.300 13.200C11.600 16.800 9.200 19 6.200 18.600L0 17.200Z'
+    :'M2 1.500H7.500C8.500 6 8.200 9 7 12V15.200L10 16.200C11.300 16.800 11.200 18.800 9.800 18.800H3.200V13C1.800 9.500 1.500 5.500 2 1.500Z'}" style="fill:currentColor;stroke:none"/>`;
+  const i=el('span','side-icon');
+  i.innerHTML=`<svg viewBox="0 0 24 20">${side===1?`<g transform="translate(6.500 0)">${one}</g>`:`<g transform="translate(11 0) scale(-1 1)">${one}</g><g transform="translate(13 0)">${one}</g>`}</svg>`;
+  i.setAttribute('role','img');i.setAttribute('aria-label',SIDE_NAME[kind][side]);return i;
+}
+// 그 브랜드에서 고를 수 있는 종목. 유니버설 종목은 누구에게나 있다
+const machinesOf=brand=>{const u=UNIVERSAL[brandKey(brand)]??[];return [...u,...(state.catalog[brand]??[]).filter(m=>!u.some(x=>norm(x)===norm(m)))]};
 function brandContent(node,brand,fallback){
   const logo=LOGOS.find(([re])=>re.test(brand??''));
   node.replaceChildren();
-  if(logo){const i=el('img','logo logo-'+logo[1]);i.src=`logos/${logo[1]}.png`;i.alt='';node.append(i)}
+  if(logo&&ICONS[logo[1]]){const i=el('span','logo logo-icon logo-'+logo[1]);i.innerHTML=`<svg viewBox="0 0 24 24">${ICONS[logo[1]]}</svg>`;node.append(i)}
+  else if(logo){const i=el('img','logo logo-'+logo[1]);i.src=`logos/${logo[1]}.png`;i.alt='';node.append(i)}
   node.append(el('span','',brand||fallback||''));return node;
 }
 const COLORS=['#ff9500','#34c759','#af52de','#ff2d55','#00b8c4',
@@ -67,7 +144,7 @@ function pickSplit(date){
 // 브랜드/머신이 따로 없는 이전 기록은 이름에서 나눈다
 function parts(e){
   if(!e)return ['',''];
-  if(e.brand!=null)return [e.brand,e.machine??''];
+  if(e.brand!=null)return [shortName(e.brand),e.machine??''];
   const b=Object.keys(state.catalog).find(b=>e.name===b||e.name.startsWith(b+' '));
   return b?[b,e.name.slice(b.length+1)]:['',e.name];
 }
@@ -110,31 +187,48 @@ const nextDay=date=>{const [y,m,d]=date.split('-').map(Number);return iso(new Da
 let planning=null;
 const entriesOf=date=>state.entries.filter(e=>e.date===date).sort((a,b)=>orderOf(a)-orderOf(b));
 const editable=date=>date===editing||((date===current()||date>today())&&!state.done[date]);
-const previous=(name,date,id)=>name&&state.entries.filter(e=>e.name.trim()===name&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
+const previous=(name,date,id,side)=>name&&state.entries.filter(e=>e.name.trim()===name&&sideOf(e)===side&&e.id!==id&&(e.date<date||(e.date===date&&id&&e.id<id))).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id).pop();
 const fit=t=>{t.style.height='auto';t.style.height=t.scrollHeight+'px'};
 
 // 읽기만 하는 한 줄. 내 지난 기록과 친구 기록이 같이 쓴다
 function staticRow(e){
   const row=el('div','row'), [brand,machine]=parts(e), names=el('div','pick');
-  if(brand)names.append(brandContent(el('span','brand'),brand));
+  if(brand){const line=brandContent(el('span','brand'),brand);if(!sideKind(brand,machine))names.append(line);
+    else{const top=el('div','brandrow fixed'), slot=el('span','side-slot');slot.append(sideIcon(sideKind(brand,machine),sideOf(e)));top.append(line,slot);names.append(top)}}
   row.dataset.id=e.id;
-  names.append(el('span','machine',machine||(brand?'머신 선택':'이름 없는 운동')));row.append(names);
+  const name=el('span','machine',machine||(brand?'머신 선택':'이름 없는 운동'));
+  if(universal(brand,machine))withBadge(name,machine);
+  names.append(name);
+  row.append(names);
   for(let i=0;i<5;i++){const box=el('div','set');box.append(el('span','w',e.sets?.[i]?.w??''),el('span','r',e.sets?.[i]?.r??''));row.append(box)}
   return row;
 }
+// 확정된 기록: 톡 누르면 그 종목 순위, 꾹 누르면 수정. 수정 중에 다시 꾹 누르면 순서를 옮긴다
 function lockedRow(e){
   const row=staticRow(e);
-  row.onclick=ev=>{
-    const cell=ev.target.closest('.set'), index=cell?[...row.querySelectorAll('.set')].indexOf(cell):-1;
-    const kind=ev.target.closest('.w')?'.w':'.r', part=ev.target.closest('.brand')?'.brand':ev.target.closest('.machine')?'.machine':null;
+  let timer=null, held=false, x=0, y=0;
+  const stop=()=>clearTimeout(timer);
+  const edit=()=>{
+    held=true;navigator.vibrate?.(10);
+    // 손을 뗄 때 새로 생긴 입력칸이 눌리지 않게 한 번 막는다
+    const block=c=>{c.stopPropagation();c.preventDefault()};
+    addEventListener('pointerup',()=>{addEventListener('click',block,{capture:true,once:true});setTimeout(()=>removeEventListener('click',block,true),350)},{once:true,capture:true});
     const place=[...row.parentNode.children].indexOf(row), top=row.getBoundingClientRect().top;
     if(!unlock(e.date))return;
     const next=$('d'+e.date).querySelectorAll('.row')[place];
     $('logScroll').scrollTop+=next.getBoundingClientRect().top-top;
-    if(part==='.brand')next.querySelector('button.brand').click();
-    else if(part==='.machine')next.querySelector('textarea').focus();
-    else if(index<0)return;
-    else if(index>=0)next.querySelectorAll('.set')[index].querySelector(kind).focus();
+  };
+  row.onpointerdown=ev=>{held=false;x=ev.clientX;y=ev.clientY;stop();timer=setTimeout(edit,450)};
+  row.onpointermove=ev=>{if(Math.abs(ev.clientX-x)>8||Math.abs(ev.clientY-y)>8)stop()};
+  row.onpointerup=row.onpointerleave=row.onpointercancel=stop;
+  // 꾹 누른 뒤 손을 뗄 때 새 입력칸에 키보드가 뜨지 않게 한다
+  row.addEventListener('touchend',ev=>{if(held)ev.preventDefault()},{passive:false});
+  row.oncontextmenu=ev=>ev.preventDefault();
+  row.onclick=()=>{
+    if(held){held=false;return}
+    const [brand,machine]=parts(e), u=universal(brand,machine);
+    if(!u)return notice('유니버설 종목만 순위가 있습니다.');
+    window.showRank?.(u.brand,u.name,sideOf(e));
   };
   return row;
 }
@@ -144,18 +238,32 @@ function unlock(date){
   editing=date;renderDays();return true;
 }
 function editRow(date,entry){
-  let id=entry?.id??null, [brand,machine]=parts(entry);
+  let id=entry?.id??null, [brand,machine]=parts(entry), side=entry?.side===1?1:2;
   const row=el('div','row edit'), box0=el('div','pick'), cells=[];
-  const brandBtn=button('brand',null,()=>choose('브랜드',Object.keys(state.catalog),brand,
+  const brandBtn=button('brand',null,()=>choose('브랜드',brandOrder(),brand,
     v=>{if(v!==brand){brand=v;machine=''}drawName();save();drawTools();if(!machine)input.focus()},
     v=>persist({catalog:{...state.catalog,[v]:[...MACHINES]}}),remove));
   const input=el('textarea','machine');input.rows=1;input.placeholder='머신 이름';input.setAttribute('aria-label','머신 이름');input.enterKeyHint='next';
   input.value=machine;
   const fullName=()=>[brand,machine].filter(Boolean).join(' ');
-  function drawName(){brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);input.value=machine;fit(input)}
-  brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);box0.append(brandBtn,input);row.append(box0);
+  const nameBox=el('div','namebox'), mirror=el('div','mirror');mirror.setAttribute('aria-hidden','true');
+  function drawMark(){const on=!!universal(brand,machine);mirror.hidden=!on;input.classList.toggle('uni',on);if(on)withBadge(mirror,machine.trimEnd())}
+  const sideBtn=button('side',null,()=>{side=side===1?2:1;drawSide();save();drawTools();bubble(SIDE_NAME[sideKind(brand,machine)][side])});
+  sideBtn.onpointerdown=sideBtn.onmousedown=e=>e.preventDefault();
+  let tipTimer=null;
+  function bubble(text){
+    sideBtn.parentNode.querySelector('.side-tip')?.remove();clearTimeout(tipTimer);
+    const tip=el('span','side-tip',text);tip.setAttribute('role','status');sideBtn.after(tip);
+    tipTimer=setTimeout(()=>tip.remove(),1200);
+  }
+  function drawSide(){const kind=sideKind(brand,machine);sideBtn.hidden=!kind;if(!kind)return;
+    sideBtn.replaceChildren(sideIcon(kind,side));sideBtn.setAttribute('aria-label',SIDE_NAME[kind][side]+' (눌러서 바꾸기)');}
+  function drawName(){brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);input.value=machine;drawMark();drawSide();fit(input)}
+  brandContent(brandBtn,brand,'브랜드 선택');brandBtn.classList.toggle('empty',!brand);const brandRow=el('div','brandrow');brandRow.append(brandBtn,sideBtn);
+  nameBox.append(input,mirror);box0.append(brandRow,nameBox);row.append(box0);drawMark();drawSide();
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();cells[0].w.focus()}});
-  input.addEventListener('focus',()=>setTimeout(()=>document.activeElement===input&&row.scrollIntoView({block:'center',behavior:'smooth'}),300));
+  // 키보드에 가려질 때만, 가려진 만큼만 올린다
+  input.addEventListener('focus',()=>setTimeout(()=>document.activeElement===input&&keepVisible(row),350));
   // 다 적고 나면 새 이름을 그 브랜드 목록에 기억해 둔다
   input.addEventListener('change',()=>{const v=machine.trim(), list=state.catalog[brand];
     if(v&&list&&!list.some(x=>x.toLowerCase()===v.toLowerCase()))persist({catalog:{...state.catalog,[brand]:[...list,v]}})});
@@ -177,7 +285,7 @@ function editRow(date,entry){
   if(id!==null)row.dataset.id=id;
   row.isEmpty=()=>!fullName()&&!cells.some(c=>c.w.value||c.r.value);
   function save(){
-    const data={name:fullName(),brand,machine,sets:cells.map(c=>({w:c.w.value,r:c.r.value}))};
+    const data={name:fullName(),brand,machine,side:side===1&&sideKind(brand,machine)?1:undefined,sets:cells.map(c=>({w:c.w.value,r:c.r.value}))};
     const touched=date===current()?{date,at:Date.now()}:state.touched;
     if(id===null){
       if(row.isEmpty())return;
@@ -196,15 +304,15 @@ function editRow(date,entry){
     const tap=(cls,text,fn)=>{const b=button(cls,text,fn);b.onpointerdown=b.onmousedown=e=>e.preventDefault();items.push(b)};
     const key=s=>s.toLowerCase().replace(/\s/g,'');
     if(typing&&key(machine)){
-      const pool=state.catalog[brand]??[...new Set(Object.values(state.catalog).flat())];
-      pool.filter(n=>key(n).includes(key(machine))&&n!==machine).slice(0,5)
+      const pool=brand?machinesOf(brand):[...new Set(Object.values(state.catalog).flat())];
+      pool.filter(n=>key(n).includes(key(machine))&&n!==machine)
         .forEach(n=>{tap('',null,()=>{machine=n;drawName();save();drawTools()});
         const b=items.at(-1), text=el('span'), at=n.toLowerCase().indexOf(machine.trim().toLowerCase()), len=machine.trim().length;
         if(at<0)text.textContent=n;else text.append(n.slice(0,at),el('mark','',n.slice(at,at+len)),n.slice(at+len));
-        b.append(text)});
+        if(universal(brand,n))text.append(badge());b.append(text)});
     }
     const suggesting=items.length>0;
-    const p=!suggesting&&machine&&!entry?.ghost&&previous(fullName(),date,id), canFill=p&&!cells.some(c=>c.w.value||c.r.value);
+    const p=!suggesting&&machine&&!entry?.ghost&&previous(fullName(),date,id,sideKind(brand,machine)?side:2), canFill=p&&!cells.some(c=>c.w.value||c.r.value);
     if(canFill)tap('chip','지난 기록 채우기',()=>{cells.forEach((c,i)=>{c.w.value=p.sets[i]?.w??'';c.r.value=p.sets[i]?.r??''});save();drawTools()});
     if(!suggesting)tap('chip del','줄 삭제',remove);
     tools.classList.toggle('list',suggesting);
@@ -212,7 +320,7 @@ function editRow(date,entry){
     tools.replaceChildren(...items);
   }
   row.addEventListener('input',e=>{const t=e.target;
-    if(t===input){machine=t.value.replace(/\n/g,' ');fit(t)}else t.value=t.value.replace(',','.').replace(t.classList.contains('w')?/[^0-9.]/g:/[^0-9]/g,'');
+    if(t===input){machine=t.value.replace(/\n/g,' ');drawMark();drawSide();fit(t)}else t.value=t.value.replace(',','.').replace(t.classList.contains('w')?/[^0-9.]/g:/[^0-9]/g,'');
     save();drawTools()});
   row.addEventListener('focusin',drawTools);
   return row;
@@ -333,10 +441,10 @@ function loadLast(date,from){
   const split=splitOf(date);
   // 불러온 뒤 아직 아무것도 안 적은 종목은 다른 날을 고르면 바꿔 준다
   const kept=state.entries.filter(e=>!(e.date===date&&e.ghost&&!filled(e)));
-  const have=new Set(kept.filter(e=>e.date===date).map(e=>e.name));
+  const same=e=>e.name+'|'+sideOf(e), have=new Set(kept.filter(e=>e.date===date).map(same));
   let id=Math.max(Date.now(),...state.entries.map(e=>e.id+1));
-  const made=entriesOf(from).filter(e=>filled(e)&&!have.has(e.name)).map(e=>{const [brand,machine]=parts(e);
-    return {id:id++,date,name:e.name,brand,machine,sets:Array.from({length:5},()=>({w:'',r:''})),ghost:Array.from({length:5},(_,i)=>({w:e.sets[i]?.w??'',r:e.sets[i]?.r??''}))}});
+  const made=entriesOf(from).filter(e=>filled(e)&&!have.has(same(e))).map(e=>{const [brand,machine]=parts(e);
+    return {id:id++,date,name:e.name,brand,machine,...(e.side===1?{side:1}:{}),sets:Array.from({length:5},()=>({w:'',r:''})),ghost:Array.from({length:5},(_,i)=>({w:e.sets[i]?.w??'',r:e.sets[i]?.r??''}))}});
   if(!made.length){notice('이미 모두 불러왔습니다.');return}
   if(persist({entries:[...kept,...made],days:{...state.days,[date]:split}})){renderDays();toBottomOr(date)}
 }
@@ -414,7 +522,7 @@ function dayBlock(date){
       if(sec.dataset.busy)return;
       opened.has(date)?opened.delete(date):opened.add(date);
       toggleFold(sec,open,()=>dayBlock(date),updateTitle)}));
-    if(open){rows.append(...items.map(e=>sortable(lockedRow(e))));
+    if(open){rows.append(...items.map(lockedRow));
       divider.append(button('edit-day','수정',()=>{if(unlock(date))toBottomOr(date)}))}
   }
   return sec;
@@ -626,7 +734,7 @@ function addRow(placeholder,add){
   box.append(input,button('','추가',go));return box;
 }
 function renderCatalog(){
-  const rows=Object.keys(state.catalog).map(brand=>{const row=listRow('',()=>{pageBrand=brand;showPage('machinePage')},()=>{
+  const rows=brandOrder().map(brand=>{const row=listRow('',()=>{pageBrand=brand;showPage('machinePage')},()=>{
     if(!confirm(`'${brand}' 브랜드를 목록에서 지울까요? 지난 기록은 남습니다.`))return;
     const next={...state.catalog};delete next[brand];persist({catalog:next});renderCatalog()});
     const name=row.firstElementChild;brandContent(name,brand);name.classList.add('brandline');name.append(el('span','chevron','›'));return row});
@@ -636,9 +744,11 @@ function renderCatalog(){
 function renderMachines(){
   const list=state.catalog[pageBrand]??[];
   const set=next=>{persist({catalog:{...state.catalog,[pageBrand]:next}});renderMachines()};
-  const rows=list.map(m=>listRow(m,null,()=>{if(confirm(`'${m}'을(를) 목록에서 지울까요? 지난 기록은 남습니다.`))set(list.filter(x=>x!==m))}));
+  const uni=UNIVERSAL[brandKey(pageBrand)]??[];
+  const fixed=uni.map(m=>{const box=el('div','item');const name=el('span','name');box.append(withBadge(name,m));return box});
+  const rows=list.filter(m=>!uni.some(x=>norm(x)===norm(m))).map(m=>listRow(m,null,()=>{if(confirm(`'${m}'을(를) 목록에서 지울까요? 지난 기록은 남습니다.`))set(list.filter(x=>x!==m))}));
   rows.push(addRow('새 머신',v=>{if(!list.includes(v))set([...list,v])}));
-  $('machines').replaceChildren(...rows);
+  $('machines').replaceChildren(...fixed,...rows);
 }
 const pager=$('pager'), nav=document.querySelector('nav');
 let heading=null, dragging=false;
@@ -696,7 +806,7 @@ $('file').onchange=async e=>{
     if(!Array.isArray(list)||!list.every(x=>x.id&&typeof x.name==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&Array.isArray(x.sets)))throw 0;
     if(!confirm(`백업의 기록 ${list.length}개로 바꿀까요? 지금 기록 ${state.entries.length}개는 사라집니다.`))return;
     broken=false;
-    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,extras:Array.isArray(data.extras)?data.extras:[],days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
+    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,extras:Array.isArray(data.extras)?data.extras:[],days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){shortenBrands();persist({});editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
   }catch(err){alert('이 앱의 백업 파일이 아닙니다.')}
 };
 // 탭 바는 키보드가 실제로 올라와 있을 때만 숨긴다. 그래야 숨은 채로 남지 않는다
@@ -725,6 +835,16 @@ addEventListener('pageshow',e=>{if(e.persisted)wake()});
 addEventListener('resize',()=>{const i=TABS.indexOf(tabId);slideTo(pager,i,true);slideTo(stack,depth,true)});
 // 아이폰에서 누를 때 반응(:active)이 보이게 한다
 document.addEventListener('touchstart',()=>{},{passive:true});
+function keepVisible(node){
+  const box=node.closest('.scroll');if(!view||!box)return;
+  const r=node.getBoundingClientRect(), need=r.bottom+12-(view.offsetTop+view.height);
+  if(need>0)box.scrollBy({top:Math.min(need,r.top-box.querySelector('header').offsetHeight),behavior:'smooth'});
+}
+for(const root of [$('app'),$('chat'),$('sheet')])root.addEventListener('click',e=>{
+  const now=document.activeElement;
+  if(!now?.matches('input,textarea,[contenteditable]')||e.target.closest('input,textarea,[contenteditable],button,.tools,.composer,.presets,.compose,.item,.row:not(.edit)'))return;
+  now.blur();
+});
 history.scrollRestoration='manual';
 applyTheme();renderDays();showCal();requestAnimationFrame(toBottom);
 if(broken)say('저장된 기록을 읽지 못했습니다. 백업에서 복원해 주세요.');

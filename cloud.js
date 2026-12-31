@@ -131,7 +131,9 @@ function renderFriends(note){
   const who=button('who',null,profileSheet);who.append(avatar(myProfile(),'big'),el('span','',cloud.nickname));
   const list=el('div');
   const draw=()=>drawList(list);
-  box.replaceChildren(header(who,iconButton('round','add','친구 추가',addSheet)),...(note?[el('p','note',note)]:[]),pushBanner(),list);
+  const rank=button('rank-menu',null,openRank), cup=el('span','cup');cup.innerHTML='<svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8.5 20h7M10 17h4"/></svg>';
+  const words=el('span');words.append(el('b','','순위'),el('small','','종목별 최고 무게 겨루기'));rank.append(cup,words,el('em','','›'));
+  box.replaceChildren(header(who,iconButton('round','add','친구 추가',addSheet)),...(note?[el('p','note',note)]:[]),pushBanner(),rank,list);
   if(people.length)draw();else list.append(el('p','note','불러오는 중…'));
   loadFriends().then(all=>{if(turn!==drawn)return;people=all;draw();checkUnread();openPending()})
     .catch(e=>{if(turn===drawn)list.replaceChildren(el('p','note','친구 목록을 불러오지 못했습니다. '+why(e)))});
@@ -211,25 +213,97 @@ function profileSheet(){
 }
 
 // ── 친구의 기록과 캘린더: 옆 화면으로 밀려 들어온다 ──
-const fstack=$('fstack');let fopen=false, fmoving=false;
+const fstack=$('fstack');let fopen=false, fmoving=false, fdepth=0;
 const friendOpened=new Set();
 function openFriend(f,mode){
+  $('rankTabs').hidden=true;
   friendView={...f,mode};friendShown=60;friendYear=new Date().getFullYear();friendOpened.clear();
   // 운동이 안 끝난 오늘은 펼친 채로 시작한다. 그 뒤로는 누른 대로 접고 편다
   if(!f.data.done?.[today()])friendOpened.add(today());
   const v=$('friendView');v.hidden=false;$('friendViewTitle').textContent=f.nickname;
   v.querySelector('.calhead').hidden=$('friendWeek').hidden=mode!=='cal';
   $('friendCols').hidden=mode!=='log';v.scrollTop=0;
-  fopen=true;fmoving=true;slideTo(fstack,1);renderFriendView(true);
+  goFriend(1);renderFriendView(true);
 }
-function friendHome(){closeChat();if(!fopen)return;fmoving=false;slideTo(fstack,0)}
+// ── 순위: 유니버설 종목마다 한 사람의 최고 무게(같으면 개수) 하나만 ──
+let rankBrand='프리웨이트';
+function bests(brand,name,side=2){
+  const sided=!!sideKind(brand,name);
+  const out=[];
+  const add=(who,entries)=>{let best=null;
+    for(const e of entries){
+      const [b,m]=parts(e), u=universal(typeof b==='string'?b:'',typeof m==='string'?m:'');
+      if(!u||u.brand!==brand||u.name!==name||sided&&(e.side===1?1:2)!==side||e.date>today()||!Array.isArray(e.sets))continue;
+      for(const s of e.sets){const w=Number(s?.w)||0, r=Number(s?.r)||0;
+        if(r>0&&(!best||w>best.w||w===best.w&&r>best.r))best={w,r,date:e.date}}
+    }
+    if(best)out.push({...who,...best})};
+  add({...myProfile(),me:true},state.entries);
+  for(const f of people.filter(f=>f.kind==='friend'))add(f,theirEntries(f.data));
+  out.sort((a,b)=>b.w-a.w||b.r-a.r||a.nickname.localeCompare(b.nickname,'ko'));
+  out.forEach((x,i)=>x.rank=i&&out[i-1].w===x.w&&out[i-1].r===x.r?out[i-1].rank:i+1);
+  return out;
+}
+function record(x){
+  const line=el('span','score');
+  if(x.w)line.append(el('strong','',x.w),el('i','','×'));
+  line.append(el('span','',x.r));return line;
+}
+let rankName=null, rankSide=2;
+function renderRankDetail(){
+  const kind=sideKind(rankBrand,rankName), box=$('rankSides');box.hidden=!kind;
+  if(kind)box.replaceChildren(...[1,2].map(n=>{const b=button(n===rankSide?'on':'',null,()=>{rankSide=n;renderRankDetail()});
+    b.append(sideIcon(kind,n),el('span','',SIDE_NAME[kind][n]));b.setAttribute('aria-pressed',n===rankSide);return b}));
+  const rows=bests(rankBrand,rankName,rankSide).map(x=>{const line=el('div','rank-row'+(x.me?' me-row':''));
+    const who=el('span','who-name',x.nickname);who.append(el('small','',label(x.date)));
+    line.append(el('i','medal m'+x.rank,x.rank),avatar(x),who,record(x));return line});
+  withBadge($('rankTitle'),rankName);$('rankSub').textContent=rankBrand;
+  $('rankBody').replaceChildren(...(rows.length?rows:[el('p','note','아직 기록이 없습니다.')]));
+}
+function openRankDetail(name){
+  rankReturn=null;
+  rankName=name;rankSide=2;const v=$('rankView');v.hidden=false;renderRankDetail();v.scrollTop=0;
+  goFriend(2);
+}
+function renderRank(){
+  const brands=BRANDS.filter(b=>UNIVERSAL[b]);
+  const chips=brands.map(b=>{const c=button('brandline'+(b===rankBrand?' on':''),null,()=>{rankBrand=b;renderRank()});brandContent(c,b);return c});
+  const tabs=$('rankTabs'), x=tabs.scrollLeft;tabs.replaceChildren(...chips);tabs.scrollLeft=x;
+  $('friendBody').replaceChildren(...UNIVERSAL[rankBrand].map(name=>{
+    const top=bests(rankBrand,name)[0], line=button('rank-item',null,()=>openRankDetail(name)), first=el('span','first');
+    if(top){const who=el('small','',`1위 ${top.nickname}`);first.append(who,record(top))}else first.append(el('small','','기록 없음'));
+    line.append(withBadge(el('b'),name),first,el('em','','›'));return line}));
+}
+function openRank(){
+  friendView={mode:'rank'};
+  const v=$('friendView');v.hidden=false;$('friendViewTitle').textContent='순위';
+  v.querySelector('.calhead').hidden=$('friendWeek').hidden=$('friendCols').hidden=true;
+  $('rankTabs').hidden=false;v.scrollTop=0;
+  renderRank();goFriend(1);
+  if(!people.length)loadFriends().then(all=>{people=all;if(friendView.mode==='rank'){renderRank();if(!$('rankView').hidden)renderRankDetail()}}).catch(()=>{});
+}
+function goFriend(depth){fopen=true;fdepth=depth;fmoving=true;if(depth<2)$('rankView').hidden=true;slideTo(fstack,depth)}
+let rankReturn=null;
+function showRank(brand,name,side){
+  if(!cloudOn()||!cloud?.code)return notice('친구 탭에서 친구 기능을 시작하면 순위를 볼 수 있습니다.');
+  const at=$('logScroll').scrollTop;
+  tab('friends');
+  rankBrand=brand;openRank();openRankDetail(name);rankSide=side;renderRankDetail();
+  slideTo(fstack,2,true);rankReturn=at;
+}
+function friendHome(){rankReturn=null;closeChat();if(!fopen)return;fdepth=0;fmoving=false;slideTo(fstack,0)}
 fstack.addEventListener('scroll',()=>{
-  const at=fstack.scrollLeft/fstack.clientWidth;
-  if(at>.99)fmoving=false;
-  else if(at<.01&&!fmoving){fopen=false;$('friendView').hidden=true}
+  const at=fstack.scrollLeft/fstack.clientWidth, i=Math.round(at);
+  if(Math.abs(at-i)>.01)return;
+  if(fmoving){if(i===fdepth)fmoving=false;return}
+  fdepth=i;if(i<2)$('rankView').hidden=true;
+  if(i<1){fopen=false;$('friendView').hidden=true}
 },{passive:true});
 fstack.addEventListener('touchstart',()=>fmoving=false,{passive:true});
 $('friendBack').onclick=friendHome;
+$('rankBack').onclick=()=>{
+  if(rankReturn!==null){const at=rankReturn;friendHome();slideTo(fstack,0,true);tab('log');$('logScroll').scrollTop=at;updateTitle();return}
+  renderRank();fdepth=1;fmoving=true;slideTo(fstack,1);setTimeout(()=>{if(fdepth===1)$('rankView').hidden=true},450)};
 
 // 남이 올린 내용이므로 모양이 맞는 줄만 그린다
 const theirEntries=d=>(Array.isArray(d.entries)?d.entries:[]).filter(e=>e&&typeof e.name==='string'&&isDate(e.date));
