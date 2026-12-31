@@ -110,7 +110,8 @@ function planOf(d){
   }
   if(typeof name!=='string'||!name)return null;
   const c=d.colors?.[name];
-  return {text:name+(d.done?.[t]?' 완료':' 예정'),color:/^#[0-9a-f]{6}$/i.test(c)?c:null};
+  const busy=entries.some(e=>e?.date===t&&e.sets?.some?.(s=>s?.r));
+  return {text:name+(d.done?.[t]?' 운동 종료':busy?' 운동중':' 예정'),color:/^#[0-9a-f]{6}$/i.test(c)?c:null};
 }
 
 function renderFriends(note){
@@ -214,6 +215,8 @@ const fstack=$('fstack');let fopen=false, fmoving=false;
 const friendOpened=new Set();
 function openFriend(f,mode){
   friendView={...f,mode};friendShown=60;friendYear=new Date().getFullYear();friendOpened.clear();
+  // 운동이 안 끝난 오늘은 펼친 채로 시작한다. 그 뒤로는 누른 대로 접고 편다
+  if(!f.data.done?.[today()])friendOpened.add(today());
   const v=$('friendView');v.hidden=false;$('friendViewTitle').textContent=f.nickname;
   v.querySelector('.calhead').hidden=$('friendWeek').hidden=mode!=='cal';
   $('friendCols').hidden=mode!=='log';v.scrollTop=0;
@@ -238,7 +241,7 @@ const columns=()=>{const c=el('div','cols');c.append(...['머신',1,2,3,4,5].map
 function theirDay(d,entries,date,alwaysOpen){
   const sec=el('div','day-block'), divider=el('div','divider'), info=el('span'), rows=el('div'), split=theirSplit(d,date);
   const items=entries.filter(e=>e.date===date).sort((a,b)=>orderOf(a)-orderOf(b));
-  const open=alwaysOpen||friendOpened.has(date)||(date===today()&&!d.done?.[date]);
+  const open=alwaysOpen||friendOpened.has(date);
   info.append(dayLabel(date));
   if(split){const tag=el('span','tag',split);paint(tag,theirColor(d,split));paint(sec,theirColor(d,split));info.append(' · ',tag)}
   if(alwaysOpen)divider.append(info);
@@ -332,7 +335,7 @@ function chat(f){
   // 누를 때 키보드가 내려가며 화면이 밀리지 않게 초점을 붙잡는다
   const keep=b=>{b.onpointerdown=b.onmousedown=e=>e.preventDefault();return b};
   const mine=planOf(state);
-  $('chatPresets').replaceChildren(...[...PRESETS,...(mine?[`오늘 나는 ${mine.text.replace(/ (예정|완료)$/,'')} 해요`]:[])].map(x=>keep(button('',x,()=>send(x)))));
+  $('chatPresets').replaceChildren(...[...PRESETS,...(mine?[`오늘 나는 ${mine.text.replace(/ (예정|운동중|운동 종료)$/,'')} 해요`]:[])].map(x=>keep(button('',x,()=>send(x)))));
   $('chatPresets').scrollLeft=0;keep($('chatSend')).onclick=submit;
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey){e.preventDefault();submit()}};
   t.load=load;t.timer=setInterval(()=>document.hidden||load(),3000);
