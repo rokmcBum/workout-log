@@ -66,6 +66,12 @@ function universal(brand,machine){
   const name=UNIVERSAL[b]?.find(x=>norm(x)===n);
   return name?{brand:b,name}:null;
 }
+// 유니버설 종목이 있는 브랜드가 쓰던 목록에 없으면 한 번 넣는다 ('Free'처럼 다른 이름으로 만들어 쓴 경우 등)
+function addUniversalBrands(){
+  const have=new Set(Object.keys(state.catalog).map(brandKey));
+  state.catalog={...state.catalog,...Object.fromEntries(Object.keys(UNIVERSAL).filter(b=>!have.has(b)).map(b=>[b,[]]))};
+}
+if(!state.uni3){addUniversalBrands();state.uni3=true}
 // 유니버설 목록이 있는 브랜드에서, 기록한 적 없는 예전 기본 종목은 한 번만 치운다
 if(!state.uni2){
   const OLD=[...MACHINES,'벤치프레스','스쿼트','데드리프트','바벨 로우','덤벨 컬'];
@@ -374,7 +380,8 @@ function sortable(row){
   let timer=null, drag=null, x=0, y=0;
   const cancel=()=>{clearTimeout(timer);timer=null};
   row.addEventListener('touchstart',e=>{
-    if(drag||e.touches.length>1||document.activeElement===e.target&&e.target.matches('input,textarea'))return;
+    // 추천 목록을 누르거나 넘길 때는 줄을 들어 올리지 않는다
+    if(drag||e.touches.length>1||e.target.closest?.('.tools')||document.activeElement===e.target&&e.target.matches('input,textarea'))return;
     ({clientX:x,clientY:y}=e.touches[0]);cancel();
     timer=setTimeout(()=>{
       const rows=row.parentNode;if(!row.dataset.id||rows.classList.contains('sorting'))return;
@@ -806,7 +813,7 @@ $('file').onchange=async e=>{
     if(!Array.isArray(list)||!list.every(x=>x.id&&typeof x.name==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&Array.isArray(x.sets)))throw 0;
     if(!confirm(`백업의 기록 ${list.length}개로 바꿀까요? 지금 기록 ${state.entries.length}개는 사라집니다.`))return;
     broken=false;
-    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,extras:Array.isArray(data.extras)?data.extras:[],days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){shortenBrands();persist({});editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
+    if(persist({theme:data.theme??state.theme,entries:list,splits:Array.isArray(data.splits)?data.splits:state.splits,extras:Array.isArray(data.extras)?data.extras:[],days:data.days??{},done:data.done??{},touched:null,catalog:data.catalog??state.catalog,colors:data.colors??state.colors})){shortenBrands();addUniversalBrands();persist({});editing=null;applyTheme();renderDays();renderCal();toBottom();alert('복원했습니다.')}
   }catch(err){alert('이 앱의 백업 파일이 아닙니다.')}
 };
 // 탭 바는 키보드가 실제로 올라와 있을 때만 숨긴다. 그래야 숨은 채로 남지 않는다
